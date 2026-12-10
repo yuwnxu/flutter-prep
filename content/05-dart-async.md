@@ -1,7 +1,8 @@
 ---
 id: dart-async
-stage: 2
+stage: 1
 title: Dart: асинхронность и JSON
+nav: Future, async/await, Stream, Timer, JSON
 lead: Future, async/await, Stream, таймеры, работа с JSON. Без этого не сделать ни сеть, ни таймер игры.
 ---
 

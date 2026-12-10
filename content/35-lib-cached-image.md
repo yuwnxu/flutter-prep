@@ -1,0 +1,116 @@
+---
+id: lib-cached-image
+stage: 3
+hours: 1
+title: cached_network_image: кэш картинок
+nav: CachedNetworkImage, placeholder, ошибка, аватар, проверка офлайн
+lead: Требование «все медиа ресурсы должны кэшироваться» закрывается этим пакетом. Как показывать картинки из сети с загрузкой и ошибкой, делать аватары и проверить, что кэш работает.
+---
+
+## Что делает пакет
+
+`Image.network` каждый раз скачивает картинку заново (есть только кэш в памяти до закрытия приложения). `CachedNetworkImage` **сохраняет файл на диск** и при следующем показе берёт его оттуда — даже без интернета.
+
+```bash
+flutter pub add cached_network_image
+```
+
+## Базовое использование
+
+```dart
+CachedNetworkImage(
+  imageUrl: game.coverUrl,
+  width: double.infinity,
+  height: 160,
+  fit: BoxFit.cover,
+  placeholder: (context, url) => const ColoredBox(color: AppColors.inputBg),  // пока грузится
+  errorWidget: (context, url, error) => const Icon(Icons.image_not_supported), // если не удалось
+)
+```
+
+С индикатором прогресса:
+
+```dart
+progressIndicatorBuilder: (context, url, p) =>
+    Center(child: CircularProgressIndicator(value: p.progress)),
+```
+
+`placeholder` и `progressIndicatorBuilder` одновременно указывать нельзя.
+
+## Аватар
+
+```dart
+CircleAvatar(
+  radius: 24,
+  backgroundColor: AppColors.inputBg,
+  backgroundImage: CachedNetworkImageProvider(player.avatarUrl),
+)
+```
+
+Если адреса может не быть (`null` или пустая строка), проверьте до создания провайдера:
+
+```dart
+final url = player.avatarUrl;
+CircleAvatar(
+  radius: 24,
+  backgroundImage: (url != null && url.isNotEmpty) ? CachedNetworkImageProvider(url) : null,
+  child: (url == null || url.isEmpty) ? Text(player.name[0]) : null,
+)
+```
+
+## Компонент для UIKit / common
+
+Чтобы не повторять одинаковые `placeholder` и `errorWidget` на каждом экране (DRY), сделайте свой виджет:
+
+```dart
+/// Картинка из сети с кэшем, заглушкой и скруглением.
+class AppNetworkImage extends StatelessWidget {
+  const AppNetworkImage({super.key, required this.url, this.radius = 12, this.width, this.height});
+  final String url;
+  final double radius;
+  final double? width, height;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: CachedNetworkImage(
+          imageUrl: url, width: width, height: height, fit: BoxFit.cover,
+          placeholder: (_, __) => const ColoredBox(color: AppColors.inputBg),
+          errorWidget: (_, __, ___) => const ColoredBox(
+            color: AppColors.inputBg, child: Icon(Icons.broken_image_outlined)),
+        ),
+      );
+}
+```
+
+## Заголовки и токен
+
+Если сервер отдаёт картинки только с авторизацией:
+
+```dart
+CachedNetworkImage(imageUrl: url, httpHeaders: {'Authorization': 'Bearer $token'})
+```
+
+## Очистка кэша
+
+```dart
+await CachedNetworkImage.evictFromCache(url);           // одна картинка (например, новый аватар)
+await DefaultCacheManager().emptyCache();               // весь кэш — import flutter_cache_manager
+```
+
+Когда пользователь загрузил **новое фото профиля** по тому же адресу, старое останется в кэше. Решение: сбросить кэш этого адреса или добавлять к адресу `?v=<время>`.
+
+## Как доказать эксперту, что кэш работает
+
+1. Откройте экран со списком игр и профиль соперника — картинки загрузились.
+2. Включите **авиарежим** на эмуляторе.
+3. Закройте приложение полностью и откройте снова, перейдите на те же экраны.
+4. Картинки на месте — кэш работает. (Данные списка при этом могут не загрузиться, если они не кэшируются отдельно.)
+
+## Что нужно уметь
+
+- [ ] Показать картинку из сети с заглушкой и ошибкой.
+- [ ] Сделать аватар через `CachedNetworkImageProvider` с запасным вариантом.
+- [ ] Вынести общий виджет `AppNetworkImage`.
+- [ ] Сбросить кэш при смене фото.
+- [ ] Показать работу кэша в авиарежиме.

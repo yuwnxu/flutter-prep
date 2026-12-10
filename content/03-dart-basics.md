@@ -1,7 +1,8 @@
 ---
 id: dart-basics
-stage: 2
+stage: 1
 title: Dart: основы языка
+nav: Типы, null safety, функции, списки и словари
 lead: Синтаксис, типы, null safety, функции, коллекции. Всё, что нужно для чтения и написания кода во Flutter.
 ---
 

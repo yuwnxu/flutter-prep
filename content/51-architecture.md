@@ -2,6 +2,7 @@
 id: architecture
 stage: 5
 title: Архитектура, SOLID и DRY
+nav: Domain, Data, Presentation, UseCase, DI, SOLID, DRY
 lead: Слои Domain, Presentation, Data. Принципы, по которым эксперты ставят баллы за архитектуру.
 ---
 

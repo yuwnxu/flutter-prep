@@ -2,7 +2,8 @@
   'use strict';
   var DATA = JSON.parse(document.getElementById('data').textContent);
   var PARTS = DATA.parts, STAGES = DATA.stages, QUIZ = DATA.quiz, USERS = DATA.users, EX = DATA.exercises || [], SK = DATA.skills || {};
-  var byId = {}; PARTS.forEach(function (p, i) { p.index = i; byId[p.id] = p; });
+  var byId = {}, stageCnt = {}; PARTS.forEach(function (p, i) { p.index = i; byId[p.id] = p; stageCnt[p.stage] = (stageCnt[p.stage] || 0) + 1; p.num = p.stage + '.' + stageCnt[p.stage]; });
+  var navOpen = {}, navSec = 0;
   var qById = {}; QUIZ.forEach(function (q) { qById[q.id] = q; });
   var exById = {}; EX.forEach(function (e) { exById[e.id] = e; });
   var main = document.getElementById('main'), side = document.getElementById('side'), scrim = document.getElementById('scrim');
@@ -178,15 +179,25 @@
 
   /* =============== боковое меню =============== */
   function renderNav(current) {
-    var done = doneMap();
+    var done = doneMap(), curPart = byId[current], curSec = navSec, nextPart = PARTS.filter(function (p) { return !done[p.id]; })[0];
     var h = '<a class="nav-home" href="#home"' + (current === 'home' ? ' aria-current="page"' : '') + '>План изучения</a>';
     STAGES.forEach(function (st) {
       var items = PARTS.filter(function (p) { return p.stage === st.n; });
       if (!items.length) return;
-      h += '<div class="stage-title">' + esc(st.n + '. ' + st.title) + '</div>';
+      var cnt = items.filter(function (p) { return done[p.id]; }).length;
+      var open = curPart ? curPart.stage === st.n : (nextPart ? nextPart.stage === st.n : false);
+      if (navOpen[st.n] === true) open = true; else if (navOpen[st.n] === false) open = false;
+      h += '<details class="nav-stage" data-st="' + st.n + '"' + (open ? ' open' : '') + '><summary><span class="ns-no">' + st.n + '</span><span class="ns-t">' + esc(st.title) + '<small>' + esc(st.goal) + '</small></span><span class="ns-c">' + cnt + '/' + items.length + '</span></summary>';
       items.forEach(function (p) {
-        h += '<a class="nav-item" href="#' + p.id + '"' + (current === p.id ? ' aria-current="page"' : '') + '><span class="dot' + (done[p.id] ? ' on' : '') + '"></span><span>' + esc(p.title) + '</span></a>';
+        var isCur = current === p.id;
+        h += '<a class="nav-item" href="#' + p.id + '"' + (isCur ? ' aria-current="page"' : '') + '><span class="dot' + (done[p.id] ? ' on' : '') + '"></span><span class="ni-t"><span class="ni-no">' + p.num + '</span> ' + esc(p.title) + (p.nav ? '<small>' + esc(p.nav) + '</small>' : '') + '</span></a>';
+        if (isCur && p.toc && p.toc.length > 1) {
+          h += '<ol class="nav-toc">';
+          p.toc.forEach(function (t, i) { h += '<li><a href="#' + p.id + '/' + (i + 1) + '"' + (curSec === i + 1 ? ' class="on"' : '') + '>' + esc(t) + '</a></li>'; });
+          h += '</ol>';
+        }
       });
+      h += '</details>';
     });
     h += '<div class="stage-title">Инструменты</div>';
     [['simulation', 'Симуляция'], ['practice', 'Упражнения'], ['quiz', 'Тесты'], ['profile', 'Профиль и данные']].concat(role() === 'mentor' ? [['student', 'Данные студента']] : []).forEach(function (it) {
@@ -194,6 +205,8 @@
     });
     h += '<div class="side-user"><span>' + esc(USERS[user].name) + ' · ' + esc(user) + '</span><button type="button" class="linkbtn" id="logoutBtn">Выйти</button><span id="syncState" class="sync"></span></div>';
     navEl.innerHTML = h;
+    navEl.querySelectorAll('details.nav-stage').forEach(function (d) { d.addEventListener('toggle', function () { navOpen[d.dataset.st] = d.open; }); });
+    var curA = navEl.querySelector('.nav-item[aria-current]'); if (curA && curA.scrollIntoView) { try { curA.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ничего */ } }
     $('logoutBtn').addEventListener('click', logout);
     setStatus(online() ? syncStatus : 'local');
     $('miniProgress').textContent = percent() + '%';
@@ -237,7 +250,7 @@
       var cnt = items.filter(function (p) { return done[p.id]; }).length;
       h += '<section class="stage"><div class="stage-head"><div class="stage-no">' + st.n + '</div><div><h3>' + esc(st.title) + '</h3><p class="goal">' + esc(st.goal) + '</p></div><span class="hrs">' + cnt + '/' + items.length + ' · ' + hrs + ' ч</span></div><ul>';
       items.forEach(function (p) {
-        h += '<li><a href="#' + p.id + '"><span class="dot' + (done[p.id] ? ' on' : '') + '"></span>' + esc(p.title) + '<em>' + p.hours + ' ч</em></a></li>';
+        h += '<li><a href="#' + p.id + '"><span class="dot' + (done[p.id] ? ' on' : '') + '"></span><span class="ri-t">' + p.num + ' ' + esc(p.title) + (p.nav ? '<small>' + esc(p.nav) + '</small>' : '') + '</span><em>' + p.hours + ' ч</em></a></li>';
       });
       h += '</ul><div class="practice"><b>Практика</b>' + esc(st.practice) + '</div></section>';
     });
@@ -490,6 +503,11 @@
   }
 
   /* =============== статья =============== */
+  function openSection(n) {
+    var d = document.querySelectorAll('#prose > details.sub')[n - 1];
+    if (!d) { window.scrollTo({ top: 0 }); return; }
+    d.open = true; setTimeout(function () { d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30);
+  }
   function renderPart(p) {
     var st = STAGES.filter(function (s) { return s.n === p.stage; })[0];
     var prev = PARTS[p.index - 1], next = PARTS[p.index + 1], done = doneMap(), qr = ud('quiz', {})[p.id];
@@ -855,7 +873,9 @@
   function route() {
     if (!user) return;
     clearInterval(studentTimer); panelRefreshers = [];
-    var id = location.hash.replace('#', '') || 'home', cur = id;
+    var id = decodeURIComponent(location.hash.replace('#', '')) || 'home', cur = id, sec = 0;
+    if (id.indexOf('/') > 0) { sec = parseInt(id.split('/')[1], 10) || 0; id = cur = id.split('/')[0]; }
+    navSec = sec;
     if (id === 'home') renderHome();
     else if (id === 'quiz') renderQuizHub();
     else if (id === 'practice') { renderPracticeHub(); }
@@ -863,10 +883,10 @@
     else if (id === 'simulation') renderSim();
     else if (id === 'profile') renderProfile();
     else if (id === 'student' && role() === 'mentor') renderStudent();
-    else if (byId[id]) renderPart(byId[id]);
+    else if (byId[id]) renderPart(byId[id], sec);
     else { cur = 'home'; renderHome(); }
     renderNav(cur);
-    window.scrollTo({ top: 0 });
+    if (sec && byId[id]) openSection(sec); else window.scrollTo({ top: 0 });
   }
   window.addEventListener('hashchange', function () { searchEl.value = ''; route(); });
   $('miniTimer').addEventListener('click', function () { location.hash = 'simulation'; });

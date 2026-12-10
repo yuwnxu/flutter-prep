@@ -1,7 +1,8 @@
 ---
 id: dart-oop
-stage: 2
+stage: 1
 title: Dart: ООП и обобщения
+nav: Классы, наследование, миксины, enum, sealed, generics
 lead: Классы, наследование, интерфейсы, миксины, enum, sealed. Основа для SOLID и чистой архитектуры.
 ---
 

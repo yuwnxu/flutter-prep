@@ -1,7 +1,8 @@
 ---
 id: flutter-basics
-stage: 3
-title: Flutter: виджеты и состояние
+stage: 2
+title: Flutter: виджеты и состояние State
+nav: Stateless и Stateful, жизненный цикл State, setState, Key
 lead: Всё в Flutter — виджет. Stateless и Stateful, жизненный цикл, основные контейнеры, setState.
 ---
 
