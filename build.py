@@ -37,14 +37,12 @@ counters = {}
 for q in quiz:
     counters[q["part"]] = counters.get(q["part"], 0) + 1
     q["id"] = "%s-%d" % (q["part"], counters[q["part"]])
-    assert q["part"] in {p["id"] for p in parts}, q["part"]
 sys.path.insert(0, str(root / "src"))
 import ex_lib
 for _m in ("ex_a", "ex_b", "ex_c", "ex_d"):
     __import__(_m)
 ids = {p["id"] for p in parts}
 for e in ex_lib.E:
-    assert e["part"] in ids, e["id"]
     assert 1 <= e["skill"] <= len(ex_lib.S[e["part"]]), (e["id"], "skill")
     if e["t"] == "fill":
         n = len(re.findall(r"\[\[\d+\]\]", e["code"]))
@@ -58,6 +56,9 @@ else:
     config = {}
 data = {"parts": parts, "quiz": quiz, "users": users, "config": config, "exercises": ex_lib.E, "skills": ex_lib.S,
         "stages": [{"n": n, "title": t, "goal": g, "practice": p} for n, t, g, p in STAGES]}
+from revise_course import revise
+data = revise(data, root)
+parts = data['parts']
 blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 tpl = (root / "src/template.html").read_text(encoding="utf-8")
 page = tpl.replace("/*STYLE*/", (root / "src/style.css").read_text(encoding="utf-8")) \

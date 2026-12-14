@@ -1,0 +1,184 @@
+{
+  "stages": [
+    {
+      "n": 0,
+      "title": "Старт и требования",
+      "goal": "Конкурсное задание, критерии, маршрут обучения.",
+      "practice": "Сверить список требований и пакетов."
+    },
+    {
+      "n": 1,
+      "title": "Dart — краткое повторение",
+      "goal": "Только синтаксис и ООП, которые уже знакомы.",
+      "practice": "При необходимости повторить классы и коллекции."
+    },
+    {
+      "n": 2,
+      "title": "Flutter — краткий справочник",
+      "goal": "Вёрстка, формы, адаптив, пакеты. Можно пропустить, если освоено.",
+      "practice": "Повторить один компонент UIKit и его состояния."
+    },
+    {
+      "n": 3,
+      "title": "Спринт 2 — сетевой слой с нуля",
+      "goal": "HTTP, JSON, Future, DTO, клиент, все 11 запросов, ошибки, чистая архитектура, тесты.",
+      "practice": "Собрать библиотеку пошагово и написать каждый метод и тест самостоятельно."
+    },
+    {
+      "n": 4,
+      "title": "Git и финальная симуляция",
+      "goal": "Сохранить независимый пакет и выполнить спринт 2 за 180 минут.",
+      "practice": "Чистый клон, анализ, тесты, PR и merge."
+    },
+    {
+      "n": 5,
+      "title": "Справочник для спринтов 3–6",
+      "goal": "Дополнительные библиотеки, хранение, камера, уведомления, аналитика и документация.",
+      "practice": "Открывать только по мере необходимости."
+    },
+    {
+      "n": 6,
+      "title": "Остальные спринты",
+      "goal": "UIKit, экраны, игра и защита.",
+      "practice": "Отдельные симуляции по конкурсному заданию."
+    },
+    {
+      "n": 7,
+      "title": "Финиш и шпаргалки",
+      "goal": "Контроль баллов, термины и типичные ошибки.",
+      "practice": "Исправить слабые места после симуляции."
+    }
+  ],
+  "order": [
+    [
+      "start",
+      "task-explained"
+    ],
+    [
+      "dart-basics",
+      "dart-oop"
+    ],
+    [
+      "flutter-basics",
+      "flutter-ui",
+      "adaptive",
+      "flutter-packages"
+    ],
+    [
+      "network-intro",
+      "lib-http",
+      "dart-async",
+      "network-json",
+      "network-first",
+      "network-package",
+      "network-types",
+      "network-errors",
+      "network-client",
+      "network-auth",
+      "network-profile",
+      "network-games",
+      "architecture",
+      "lib-testing",
+      "network-tests"
+    ],
+    [
+      "git",
+      "sprint2"
+    ],
+    [
+      "docs-logging",
+      "lib-logger",
+      "lib-storage",
+      "lib-cached-image",
+      "lib-image-picker",
+      "lib-notifications",
+      "lib-pdf-url",
+      "lib-charts",
+      "lib-appmetrica",
+      "lib-svg-intl"
+    ],
+    [
+      "sprint1",
+      "sprint3",
+      "sprint4",
+      "sprint5",
+      "sprint6"
+    ],
+    [
+      "points",
+      "glossary",
+      "cheatsheet",
+      "mistakes"
+    ]
+  ],
+  "aliases": {
+    "programming": "dart-basics",
+    "flutter-setup": "flutter-basics",
+    "flutter-layout": "flutter-basics",
+    "flutter-text-images": "adaptive",
+    "flutter-theme": "adaptive",
+    "flutter-lists": "flutter-basics",
+    "flutter-navigation": "flutter-ui",
+    "flutter-state": "flutter-ui",
+    "flutter-custom-paint": "sprint5",
+    "flutter-animations": "sprint3",
+    "flutter-lifecycle": "flutter-basics",
+    "lib-overview": "network-intro",
+    "lib-getx": "architecture",
+    "lib-vize": "adaptive"
+  },
+  "legacyReplacements": [
+    [
+      "[GetX](#lib-getx)",
+      "[DI через конструктор](#architecture)"
+    ],
+    [
+      "GetX: snackbar",
+      "Уведомления через Flutter"
+    ],
+    [
+      "Как объяснить выбор GetX?",
+      "Как объяснить выбор управления состоянием?"
+    ],
+    [
+      "Состояние, DI и навигация в одном пакете; меньше кода при ограниченном времени.",
+      "setState или ChangeNotifier, обычные конструкторы для DI и Navigator; без лишних зависимостей."
+    ],
+    [
+      "`dio`/`GetX`/`Bloc`",
+      "`http`/`dio`"
+    ],
+    [
+      "<code>dio</code>/<code>GetX</code>/<code>Bloc</code>",
+      "<code>http</code>/<code>dio</code>"
+    ],
+    [
+      "Сетевой слой за 70 минут",
+      "Сетевой слой за 180 минут"
+    ],
+    [
+      "Любой публичный API (например, jsonplaceholder)",
+      "Учебный контракт Combat + MockClient; затем реальные карточки API"
+    ],
+    [
+      "GetX",
+      "DI через конструктор"
+    ]
+  ],
+  "legacyHours": {
+    "docs-logging": 1,
+    "lib-storage": 1,
+    "lib-cached-image": 1,
+    "lib-notifications": 1,
+    "lib-pdf-url": 1,
+    "lib-charts": 1,
+    "lib-appmetrica": 1,
+    "lib-svg-intl": 1
+  },
+  "legacyLeads": {
+    "sprint1": "3 часа по сумме модулей А, Б и Г. Отдельная библиотека компонентов и StoryBook со всеми состояниями. Максимум 10,96 балла.",
+    "sprint3": "3 часа по сумме модулей КЗ. Первые экраны приложения с чистой архитектурой. Максимум 21,95 балла.",
+    "sprint4": "3 часа по сумме модулей КЗ. Экраны боёв, статистика, игра Image. Максимум 25,55 балла.",
+    "sprint5": "3 часа по сумме модулей КЗ. Вторая игра, общее завершение и победитель. 11,65 балла."
+  }
+}

@@ -1,0 +1,1394 @@
+[
+  {
+    "id": "network-auth",
+    "stage": 3,
+    "title": "10. Запросы 1, 2 и 5: вход, регистрация, выход",
+    "lead": "Первый полноценный блок методов. Разбираем авторизацию, токен, сохранение сессии и закрытие сессии.",
+    "hours": 3,
+    "sections": [
+      [
+        "Контракт и интерфейс AuthApi",
+        "Перед кодом сверяй таблицу: в нашем учебном контракте POST /auth/login принимает email/password, возвращает 200 и `{token,user}`. POST /auth/register принимает name/email/password, возвращает 201 и `{token,user}`. POST /auth/logout не требует JSON-тела, возвращает 204. Реальный API может возвращать токен только при login, регистрацию без токена и другой метод logout: тогда адаптируй сигнатуры и DTO. Не выдумывай поля.",
+        "`AuthApi` объявляет методы, а `AuthApiImpl` реализует. Приложение обращается к AuthApi; класс реализации хранит `final ApiClient client`, полученный в конструкторе. Никаких http.post в конкретной операции — делегируем общему request."
+      ],
+      [
+        "1. Авторизация — login",
+        "`Future<AuthResultDto>` — ответ появится позднее и содержит token и user. `async` нужен, потому что после получения ответа выполняем ещё одно действие: сохранить токен в общий клиент. Передаём четыре составляющие запроса: POST, путь, функцию преобразования, именованный параметр body. Body — Dart Map, общий клиент сам делает jsonEncode. Пароль не попадает в лог. `ResponseParser.object` проверяет корень Map и вызывает `AuthResultDto.fromJson`, который создаёт вложенный UserDto. После await `result` уже объект модели; `client.setToken(result.token)` сохраняет токен для следующих запросов.",
+        {
+          "code": "Future<AuthResultDto> login(String email, String password) async {\n  var result = await client.request<AuthResultDto>(\n    'POST', '/auth/login',\n    (data) => ResponseParser.object(data, AuthResultDto.fromJson),\n    body: {'email': email, 'password': password},\n  );\n  client.setToken(result.token);\n  return result;\n}",
+          "lang": "dart"
+        },
+        "Если сервер вернул 401, общий клиент выбросит ServerException, дальнейшие строки (setToken, return) не выполнятся. Нельзя открывать Landing Screen, пока Future login не завершился успешно. Не храни токен в каждом API по отдельности. Токен — непрозрачная строка для клиента, не нужно её «декодировать» для отправки Bearer. В учебной реализации токен хранится только до закрытия приложения."
+      ],
+      [
+        "2. Регистрация — register",
+        "Метод отличается от login входными полями (ещё name) и endpoint `/auth/register`; тип результата тот же, поскольку учебный API возвращает токен и пользователя. В реальности проверь ответ 201: если возвращает только UserDto, метод должен иметь Future<UserDto>, а сессию создаём отдельным login. `request<T>` принимает все 2xx, поэтому не нужно копировать проверку 201 в каждом методе. Если контракт требует строго 201, можно дополнительно предусмотреть проверку ожидаемого статуса в общем клиенте.",
+        {
+          "code": "Future<AuthResultDto> register(String name, String email, String password) async {\n  var result = await client.request<AuthResultDto>(\n    'POST', '/auth/register',\n    (data) => ResponseParser.object(data, AuthResultDto.fromJson),\n    body: {'name': name, 'email': email, 'password': password},\n  );\n  client.setToken(result.token);\n  return result;\n}",
+          "lang": "dart"
+        }
+      ],
+      [
+        "5. Выход — logout",
+        "Успешный ответ пустой (204). `Future<void>` сообщает только о завершении или ошибке; `client.request<void>` вызывает callback `(data) {}`, который не создаёт модель. `await` ждёт ответ, затем `client.setToken(null)` очищает токен. Именно после ответа, чтобы не потерять токен, нужный серверу для logout. Если сервер недоступен, решать, очищать ли локальную сессию несмотря на ошибку, нужно по требованиям приложения. В нашем учебном контракте при ошибке токен сохраняется.",
+        {
+          "code": "Future<void> logout() async {\n  await client.request<void>('POST', '/auth/logout', (data) {});\n  client.setToken(null);\n}",
+          "lang": "dart"
+        }
+      ],
+      [
+        "Полный файл auth_api.dart",
+        "Собери интерфейс и реализацию в lib/src/auth_api.dart. Ниже тот же код из готового учебного пакета. Сравни: в интерфейсе только сигнатуры, в реализации — тело. Это не три отдельных клиента, а три операции одного сервиса.",
+        {
+          "code": "import 'api_client.dart';\nimport 'models.dart';\nimport 'response_parser.dart';\n\n// Абстракция авторизации.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nabstract interface class AuthApi {\n  /// Авторизует по [email] и [password], возвращает токен и пользователя.\n  Future<AuthResultDto> login(String email, String password);\n  /// Регистрирует пользователя и возвращает токен и профиль.\n  Future<AuthResultDto> register(String name, String email, String password);\n  /// Завершает текущую сессию.\n  Future<void> logout();\n}\n\n// Реализация запросов авторизации.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass AuthApiImpl implements AuthApi {\n  final ApiClient client;\n  AuthApiImpl(this.client);\n\n  @override\n  Future<AuthResultDto> login(String email, String password) async {\n    var result = await client.request<AuthResultDto>('POST', '/auth/login',\n        (data) => ResponseParser.object(data, AuthResultDto.fromJson),\n        body: {'email': email, 'password': password});\n    client.setToken(result.token);\n    return result;\n  }\n\n  @override\n  Future<AuthResultDto> register(String name, String email, String password) async {\n    var result = await client.request<AuthResultDto>('POST', '/auth/register',\n        (data) => ResponseParser.object(data, AuthResultDto.fromJson),\n        body: {'name': name, 'email': email, 'password': password});\n    client.setToken(result.token);\n    return result;\n  }\n\n  @override\n  Future<void> logout() async {\n    await client.request<void>('POST', '/auth/logout', (data) {});\n    client.setToken(null);\n  }\n}\n",
+          "lang": "dart"
+        }
+      ],
+      [
+        "Закрепление",
+        "Напиши login без образца. Затем register самостоятельно, используя его как шаблон. Для logout сначала реши тип ответа, затем добавь callback без результата и очистку токена. В конце ответь: откуда в каждом методе берётся Bearer header? Он формируется в HttpApiClient, а не в AuthApi. Дополнительное упражнение: измени тренировочный контракт регистрации на 204 без токена и объясни, какие строки нужно убрать."
+      ]
+    ],
+    "questions": [
+      [
+        "Зачем await в login?",
+        [
+          "Чтобы дождаться модели перед setToken",
+          "Чтобы автоматически отправить POST",
+          "Чтобы создать JSON-класс"
+        ],
+        0,
+        "После ответа сохраняем token; до await модель ещё не получена."
+      ],
+      [
+        "Где хранится общий токен?",
+        [
+          "В каждом TextField",
+          "В HttpApiClient",
+          "В имени endpoint"
+        ],
+        1,
+        "Общий клиент добавляет его к последующим запросам."
+      ],
+      [
+        "Какой тип logout при 204?",
+        [
+          "Future<UserDto>",
+          "Future<void>",
+          "String"
+        ],
+        1,
+        "У ответа нет полезного тела."
+      ],
+      [
+        "Что произойдёт при ошибке 401 в login?",
+        [
+          "Токен всегда обновится",
+          "Общий клиент вернёт ошибку, setToken не выполнится",
+          "Вернётся пустой пользователь"
+        ],
+        1,
+        "await бросит ошибку и прервёт дальнейший код."
+      ],
+      [
+        "Если реальный register не возвращает токен, что делать?",
+        [
+          "Оставить придуманный AuthResultDto",
+          "Адаптировать тип и обработку под спецификацию",
+          "Сгенерировать случайный токен"
+        ],
+        1,
+        "DTO должен совпадать с фактическим контрактом."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "fill",
+        "title": "Допиши login",
+        "code": "final result = [[1]] client.request<AuthResultDto>('POST', '/auth/login',\n    (data) => ResponseParser.object(data, AuthResultDto.fromJson),\n    body: {'email': email, 'password': password});\nclient.[[2]](result.token);\nreturn result;",
+        "answers": [
+          [
+            "await"
+          ],
+          [
+            "setToken"
+          ]
+        ],
+        "why": "Ждём ответ и обновляем общую сессию.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "fill",
+        "title": "Допиши logout",
+        "code": "Future<[[1]]> logout() async {\n  await client.request<void>('POST', '/auth/logout', (data) {});\n  client.setToken([[2]]);\n}",
+        "answers": [
+          [
+            "void"
+          ],
+          [
+            "null"
+          ]
+        ],
+        "why": "Нет модели ответа, токен очищается.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "write",
+        "title": "Реализуй register",
+        "prompt": "Напиши метод register: POST /auth/register, body name,email,password, результат AuthResultDto, сохрани token.",
+        "starter": "Future<AuthResultDto> register(String name, String email, String password) async {\n  // Твой код\n}",
+        "checks": [
+          {
+            "label": "POST и endpoint",
+            "re": "['\"]POST['\"][\\s\\S]*['\"]/auth/register['\"]"
+          },
+          {
+            "label": "Три поля тела",
+            "re": "['\"]name['\"][\\s\\S]*['\"]email['\"][\\s\\S]*['\"]password['\"]"
+          },
+          {
+            "label": "await, парсер, токен",
+            "re": "await[\\s\\S]*AuthResultDto\\.fromJson[\\s\\S]*setToken"
+          }
+        ],
+        "solution": "Future<AuthResultDto> register(String name, String email, String password) async {\n  final result = await client.request<AuthResultDto>('POST', '/auth/register',\n    (data) => ResponseParser.object(data, AuthResultDto.fromJson),\n    body: {'name': name, 'email': email, 'password': password});\n  client.setToken(result.token);\n  return result;\n}",
+        "hints": [
+          "Повтори структуру login.",
+          "Не забудь поле name."
+        ],
+        "why": "Проверка сайта проверяет форму кода; итог проверяй через dart test."
+      }
+    ]
+  },
+  {
+    "id": "network-profile",
+    "stage": 3,
+    "title": "11. Запросы 3, 4 и 10: профиль и статистика",
+    "lead": "Разберём GET с path-параметром, PUT с JSON и отдельную модель статистики.",
+    "hours": 2,
+    "sections": [
+      [
+        "Контракт ProfileApi",
+        "Учебный API: PUT /users/{id} принимает name,email и возвращает UserDto; GET /users/{id} возвращает UserDto; GET /users/{id}/statistics возвращает StatsDto. Все требуют токен после авторизации. В реальном API профиль текущего пользователя может быть `/profile` без ID, а статистика — другой путь; сначала проверь Swagger. Входные и выходные типы определяем по контракту. ProfileApiImpl получает тот же ApiClient, что AuthApiImpl, поэтому автоматически использует сохранённый Bearer."
+      ],
+      [
+        "4. Получение информации о профиле — getProfile",
+        "Начнём с самого простого запроса. Для GET передаём метод, путь с ID и парсер, body не нужен. `Uri.encodeComponent(id)` экранирует специальные символы, чтобы ID не стал частью нового пути или query. Возвращаем Future<UserDto> напрямую; `async/await` здесь необязателен, потому что не выполняем дополнительных действий после получения ответа.",
+        {
+          "code": "Future<UserDto> getProfile(String id) {\n  return client.request<UserDto>(\n    'GET', '/users/${Uri.encodeComponent(id)}',\n    (data) => ResponseParser.object(data, UserDto.fromJson),\n  );\n}",
+          "lang": "dart"
+        },
+        "Проследи путь данных: вызывающий код → getProfile('123') → request<UserDto> → HTTP GET /users/123 → ResponseParser.decode → callback `(data) => ...` → UserDto.fromJson → Future<UserDto>. В `main` пишем `final user = await profile.getProfile('123'); print(user.name);`. `user.name` доступен потому, что тип UserDto известен."
+      ],
+      [
+        "3. Изменение профиля — updateProfile",
+        "Тот же путь, но другой метод (PUT по учебному контракту) и JSON body. На сервере произойдёт изменение данных; ответ — обновлённый UserDto, поэтому не меняй тип на void. `body` — именованный параметр, Map сохраняет ключи в соответствии с API, client сериализует. ID в пути; email/name в теле. Для частичного редактирования реальный API может требовать PATCH, multipart для фото или отдельную операцию.",
+        {
+          "code": "Future<UserDto> updateProfile(String id, String name, String email) {\n  return client.request<UserDto>(\n    'PUT', '/users/${Uri.encodeComponent(id)}',\n    (data) => ResponseParser.object(data, UserDto.fromJson),\n    body: {'name': name, 'email': email},\n  );\n}",
+          "lang": "dart"
+        }
+      ],
+      [
+        "10. Статистика игрока — getStats",
+        "Вместо UserDto нужен StatsDto. Учебный ответ содержит earnings, imageWins, circleWins, scheduledGames. В задании THIS WEEK EARNINGS — сумма заработанных баллов, Played Games — выигранные игры по категориям, Scheduled Games — созданные за неделю. Не рассчитывай эти числа из произвольного списка, если сервер предоставляет готовый endpoint. `StatsDto.fromJson` преобразует int-поля. При необходимости согласуй категории и период с реальным API.",
+        {
+          "code": "{\"earnings\":100,\"imageWins\":3,\"circleWins\":2,\"scheduledGames\":1}",
+          "lang": "json"
+        },
+        {
+          "code": "Future<StatsDto> getStats(String id) {\n  return client.request<StatsDto>(\n    'GET', '/users/${Uri.encodeComponent(id)}/statistics',\n    (data) => ResponseParser.object(data, StatsDto.fromJson),\n  );\n}",
+          "lang": "dart"
+        }
+      ],
+      [
+        "Полный файл profile_api.dart",
+        {
+          "code": "import 'api_client.dart';\nimport 'models.dart';\nimport 'response_parser.dart';\n\n// Абстракция работы с профилем.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nabstract interface class ProfileApi {\n  /// Возвращает профиль пользователя по [id].\n  Future<UserDto> getProfile(String id);\n  /// Обновляет имя и email профиля и возвращает обновлённую модель.\n  Future<UserDto> updateProfile(String id, String name, String email);\n  /// Возвращает статистику пользователя по [id].\n  Future<StatsDto> getStats(String id);\n}\n\n// Реализация запросов профиля.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass ProfileApiImpl implements ProfileApi {\n  final ApiClient client;\n  ProfileApiImpl(this.client);\n\n  @override\n  Future<UserDto> getProfile(String id) {\n    return client.request<UserDto>('GET', '/users/${Uri.encodeComponent(id)}',\n        (data) => ResponseParser.object(data, UserDto.fromJson));\n  }\n\n  @override\n  Future<UserDto> updateProfile(String id, String name, String email) {\n    return client.request<UserDto>('PUT', '/users/${Uri.encodeComponent(id)}',\n        (data) => ResponseParser.object(data, UserDto.fromJson),\n        body: {'name': name, 'email': email});\n  }\n\n  @override\n  Future<StatsDto> getStats(String id) {\n    return client.request<StatsDto>('GET', '/users/${Uri.encodeComponent(id)}/statistics',\n        (data) => ResponseParser.object(data, StatsDto.fromJson));\n  }\n}\n",
+          "lang": "dart"
+        },
+        "Одинаковая структура каждой операции — это не дублирование HTTP-логики: здесь только описание конкретного запроса. Общие заголовки, ошибки и логирование вынесены в клиент."
+      ],
+      [
+        "Запусти демонстрацию",
+        "Добавь example/main.dart. В нём MockClient возвращает один учебный профиль, а ProfileApi переменная имеет тип интерфейса. Этот файл можно запускать после заполнения всех экспортируемых файлов. Если пакет ещё не закончен, импортируй нужные существующие классы и модели, либо дождись следующего урока.",
+        {
+          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\nimport 'package:http/testing.dart';\nimport 'package:network_layer/network_layer.dart';\nimport 'package:logger/logger.dart';\n\nFuture<void> main() async {\n  // Учебный ответ вместо настоящего сервера.\n  final mock = MockClient((request) async {\n    return http.Response.bytes(utf8.encode(jsonEncode({\n      'id': '123', 'name': 'Анна', 'email': 'anna@example.com'\n    })), 200, headers: {'content-type': 'application/json; charset=utf-8'});\n  });\n  ApiClient client = HttpApiClient(\n      const ApiConfig(baseUrl: 'https://test.example'), client: mock);\n  ProfileApi profile = ProfileApiImpl(client);\n  try {\n    var user = await profile.getProfile('123');\n    print('Пользователь: ${user.name}, ${user.email}');\n  } on ApiException catch (error) {\n    Logger().e('[Example]: Ошибка — ${error.runtimeType}', error: error.message);\n  } finally {\n    client.close();\n  }\n}\n",
+          "lang": "dart"
+        },
+        {
+          "code": "dart run example/main.dart",
+          "lang": "bash"
+        },
+        "Ожидаемый вывод содержит имя «Анна» и email. Сеть не используется. Если видишь ParseException, проверь соответствие всех полей JSON. Если сервер вернул id числом, а модель требует String, исправляй по спецификации, а не случайным преобразованием."
+      ],
+      [
+        "Практика",
+        "Закрой образец и напиши getProfile. Потом измени метод и добавь тело для updateProfile. Затем поменяй путь и DTO для getStats. Проверь вручную моками: name после обновления и счётчики статистики. Попробуй сделать альтернативный учебный endpoint `GET /profile` без id: какой параметр исчезнет и что изменится в тесте?"
+      ]
+    ],
+    "questions": [
+      [
+        "Что передаётся в URL /users/{id}?",
+        [
+          "Имя пользователя как обязательное тело",
+          "ID из параметра метода",
+          "HTTP statusCode"
+        ],
+        1,
+        "Подставляем path parameter."
+      ],
+      [
+        "Зачем Uri.encodeComponent?",
+        [
+          "Кодирует специальные символы в отдельной части URI",
+          "Преобразует ответ в DTO",
+          "Получает токен"
+        ],
+        0,
+        "ID не должен нарушить структуру URL."
+      ],
+      [
+        "Почему updateProfile возвращает UserDto?",
+        [
+          "По учебному контракту сервер отдаёт обновлённый профиль",
+          "Потому что PUT всегда возвращает user",
+          "Потому что Future<void> запрещён"
+        ],
+        0,
+        "Тип зависит от ответа, а не только метода."
+      ],
+      [
+        "Почему getProfile может быть без async?",
+        [
+          "Он возвращает Future клиента напрямую",
+          "Он работает без сервера",
+          "Dart запрещает async с GET"
+        ],
+        0,
+        "Нет дополнительных действий после получения результата."
+      ],
+      [
+        "Какая модель нужна для статистики?",
+        [
+          "AuthResultDto",
+          "StatsDto",
+          "String всегда"
+        ],
+        1,
+        "Отдельный DTO отражает поля ответа статистики."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "fill",
+        "title": "Вставь правильный парсер",
+        "code": "return client.request<[[1]]>('GET', '/users/${Uri.encodeComponent(id)}',\n  (data) => ResponseParser.object(data, [[2]].fromJson));",
+        "answers": [
+          [
+            "UserDto"
+          ],
+          [
+            "UserDto"
+          ]
+        ],
+        "why": "Ответ — объект пользователя.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "fill",
+        "title": "Измени профиль",
+        "code": "return client.request<UserDto>('[[1]]', '/users/${Uri.encodeComponent(id)}',\n  (data) => ResponseParser.object(data, UserDto.fromJson),\n  body: {'name': name, 'email': email});",
+        "answers": [
+          [
+            "PUT"
+          ]
+        ],
+        "why": "Метод указан в нашем учебном контракте.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "write",
+        "title": "Реализуй getStats",
+        "prompt": "GET /users/{id}/statistics, результат StatsDto. Кодируй ID.",
+        "starter": "Future<StatsDto> getStats(String id) {\n  // Твой код\n}",
+        "checks": [
+          {
+            "label": "GET",
+            "re": "['\"]GET['\"]"
+          },
+          {
+            "label": "Путь и безопасный ID",
+            "re": "/users/\\$\\{Uri\\.encodeComponent\\(id\\)\\}/statistics"
+          },
+          {
+            "label": "Парсер StatsDto",
+            "re": "StatsDto\\.fromJson"
+          }
+        ],
+        "solution": "Future<StatsDto> getStats(String id) {\n  return client.request<StatsDto>('GET', '/users/${Uri.encodeComponent(id)}/statistics',\n    (data) => ResponseParser.object(data, StatsDto.fromJson));\n}",
+        "hints": [
+          "Повтори getProfile.",
+          "Поменяй путь и тип модели."
+        ],
+        "why": "Метод ничего не знает о HTTP-клиенте кроме интерфейса."
+      }
+    ]
+  },
+  {
+    "id": "network-games",
+    "stage": 3,
+    "title": "12. Запросы 6–9 и 11: игры, списки и результат",
+    "lead": "Пять оставшихся операций: создание, список, детали, подключение и сохранение результата. Теперь покрыты все 11.",
+    "hours": 3,
+    "sections": [
+      [
+        "Контракт GameApi",
+        "POST /games: title, category, startAt; ответ 201 GameDto. GET /games: ответ 200 массив GameDto. GET /games/{id}: ответ 200 GameDto. POST /games/{id}/join: ответ 200 GameDto. POST /games/{id}/result: score, seconds; ответ 204. Это тренировочная схема, а не настоящий API. Уточняй, как сервер принимает дату, длительность, результаты и категории. Игровая логика и вычисление победителя — последующие спринты, здесь отправляем/получаем данные."
+      ],
+      [
+        "6. Создание игры — createGame",
+        "В Schedule Game пользователь выбирает дату и время. В Network Layer передаём DateTime. `toUtc().toIso8601String()` преобразует момент времени в строку UTC, например 2026-12-11T12:00:00.000Z. Z означает UTC. Если API требует локальное время, timestamp или другие поля, следуй ему. Отправляем title, category, startAt одним Map. GameDto.fromJson возвращает объект новой игры. Не делай повторный POST после таймаута автоматически: игра уже могла быть создана на сервере.",
+        {
+          "code": "Future<GameDto> createGame(String title, String category, DateTime startAt) {\n  return client.request<GameDto>('POST', '/games',\n    (data) => ResponseParser.object(data, GameDto.fromJson),\n    body: {'title': title, 'category': category,\n      'startAt': startAt.toUtc().toIso8601String()});\n}",
+          "lang": "dart"
+        }
+      ],
+      [
+        "7. Список игр — getGames",
+        "Здесь ответ принципиально другой: корень JSON — массив, не объект. Поэтому `Future<List<GameDto>>` и `request<List<GameDto>>`, парсер `ResponseParser.list(data, GameDto.fromJson)`. Внутри общего list каждый элемент передаётся object, который проверяет Map. Пустой массив [] — корректный успех; HTTP 500 — ошибка, а не [] . Если API оборачивает список в `{data: [...]}`, callback должен извлечь data.",
+        {
+          "code": "[{\"id\":\"42\",\"title\":\"Combat\",\"category\":\"Image\",\"startAt\":\"2026-12-11T12:00:00.000Z\"}]",
+          "lang": "json"
+        },
+        {
+          "code": "Future<List<GameDto>> getGames() {\n  return client.request<List<GameDto>>('GET', '/games',\n    (data) => ResponseParser.list(data, GameDto.fromJson));\n}",
+          "lang": "dart"
+        }
+      ],
+      [
+        "8. Информация об игре — getGame",
+        "Теперь получаем один объект по ID, не список. Тот же endpoint с добавлением id, парсер object. В приложении это вызов после выбора строки Discover Combats. Сетевой слой ничего не знает об экране.",
+        {
+          "code": "Future<GameDto> getGame(String id) {\n  return client.request<GameDto>('GET', '/games/${Uri.encodeComponent(id)}',\n    (data) => ResponseParser.object(data, GameDto.fromJson));\n}",
+          "lang": "dart"
+        }
+      ],
+      [
+        "9. Подключение к игре — joinGame",
+        "POST обозначает действие (присоединиться), а не получение. В учебном API id в пути и токена достаточно; JSON-body не нужен. Возвращаем обновлённую GameDto. Если API требует id игрока, указывай его в body только по документации. Если сервер вернул 409 (место занято), общий клиент выбросит ServerException; UI позже покажет сообщение. Не решай доступность игры локально без подтверждения сервера.",
+        {
+          "code": "Future<GameDto> joinGame(String id) {\n  return client.request<GameDto>('POST', '/games/${Uri.encodeComponent(id)}/join',\n    (data) => ResponseParser.object(data, GameDto.fromJson));\n}",
+          "lang": "dart"
+        }
+      ],
+      [
+        "11. Сохранение результата игры — saveResult",
+        "Отправляем score и seconds как int. Секунды — число, а не строка '00:25' из виджета Timer. Успешный 204 не требует DTO, поэтому callback без результата. Нет дополнительных действий после Future, поэтому возвращаем его напрямую. В реальном API результат может содержать winner, playerId или другие поля, тогда меняй сигнатуру по контракту.",
+        {
+          "code": "Future<void> saveResult(String id, int score, int seconds) {\n  return client.request<void>('POST', '/games/${Uri.encodeComponent(id)}/result',\n    (data) {}, body: {'score': score, 'seconds': seconds});\n}",
+          "lang": "dart"
+        }
+      ],
+      [
+        "Полный файл game_api.dart",
+        {
+          "code": "import 'api_client.dart';\nimport 'models.dart';\nimport 'response_parser.dart';\n\n// Абстракция работы с играми.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nabstract interface class GameApi {\n  /// Создаёт игру по названию, категории и дате, возвращает модель.\n  Future<GameDto> createGame(String title, String category, DateTime startAt);\n  /// Возвращает список игр.\n  Future<List<GameDto>> getGames();\n  /// Возвращает информацию об игре по [id].\n  Future<GameDto> getGame(String id);\n  /// Подключается к игре по [id] и возвращает обновлённую модель.\n  Future<GameDto> joinGame(String id);\n  /// Сохраняет результат игры: очки [score] и время [seconds].\n  Future<void> saveResult(String id, int score, int seconds);\n}\n\n// Реализация запросов игр.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass GameApiImpl implements GameApi {\n  final ApiClient client;\n  GameApiImpl(this.client);\n\n  @override\n  Future<GameDto> createGame(String title, String category, DateTime startAt) {\n    return client.request<GameDto>('POST', '/games',\n        (data) => ResponseParser.object(data, GameDto.fromJson),\n        body: {'title': title, 'category': category,\n          'startAt': startAt.toUtc().toIso8601String()});\n  }\n\n  @override\n  Future<List<GameDto>> getGames() {\n    return client.request<List<GameDto>>('GET', '/games',\n        (data) => ResponseParser.list(data, GameDto.fromJson));\n  }\n\n  @override\n  Future<GameDto> getGame(String id) {\n    return client.request<GameDto>('GET', '/games/${Uri.encodeComponent(id)}',\n        (data) => ResponseParser.object(data, GameDto.fromJson));\n  }\n\n  @override\n  Future<GameDto> joinGame(String id) {\n    return client.request<GameDto>('POST', '/games/${Uri.encodeComponent(id)}/join',\n        (data) => ResponseParser.object(data, GameDto.fromJson));\n  }\n\n  @override\n  Future<void> saveResult(String id, int score, int seconds) {\n    return client.request<void>('POST', '/games/${Uri.encodeComponent(id)}/result',\n        (data) {}, body: {'score': score, 'seconds': seconds});\n  }\n}\n",
+          "lang": "dart"
+        },
+        "Обрати внимание: getGames — единственная операция, где используем парсер list; getGame и joinGame — object; saveResult — void. Разные формы ответа определяют generic T. Логика преобразования дат общая для модели GameDto, а отправляемая дата сериализуется в createGame."
+      ],
+      [
+        "Проверка всех 11 запросов",
+        "В пакете: AuthApi (login/register/logout) = 3; ProfileApi (updateProfile/getProfile/getStats) = 3; GameApi (createGame/getGames/getGame/joinGame/saveResult) = 5. Всего 11. Сверь каждый с таблицей реального API. Если не совпадает поле, меняй DTO; если не совпадает метод/путь, меняй конкретную операцию; если новый формат ошибок общий, меняй ErrorHandler. Не меняй 11 методов ради одной общей настройки."
+      ],
+      [
+        "Практика",
+        "Сначала самостоятельно напиши getGames и getGame, затем createGame. Напиши joinGame и saveResult, не подсматривая. Проверь getGames на пустом списке и на массиве из двух игр, createGame на правильном ISO-времени. Следующий блок — автоматическая проверка."
+      ]
+    ],
+    "questions": [
+      [
+        "Что отличает getGames от getGame?",
+        [
+          "Парсер list и Future<List<GameDto>>",
+          "У getGames всегда POST",
+          "getGame не использует клиент"
+        ],
+        0,
+        "Один endpoint возвращает массив, другой объект."
+      ],
+      [
+        "Что означает Z в ISO 8601?",
+        [
+          "UTC",
+          "Размер списка",
+          "Ошибка JSON"
+        ],
+        0,
+        "Дата сериализована как UTC."
+      ],
+      [
+        "Какой метод joinGame в учебном контракте?",
+        [
+          "GET",
+          "POST",
+          "DELETE"
+        ],
+        1,
+        "Это действие присоединения."
+      ],
+      [
+        "Почему saveResult принимает seconds как int?",
+        [
+          "API ожидает числовую длительность, UI-формат отдельно",
+          "Dart не умеет String",
+          "Любой сервер требует int"
+        ],
+        0,
+        "Учебный контракт содержит число."
+      ],
+      [
+        "Если список пуст, какой результат?",
+        [
+          "Успешный []",
+          "Всегда ParseException",
+          "Всегда 500"
+        ],
+        0,
+        "Пустой массив — допустимый ответ."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "fill",
+        "title": "Напиши парсер списка",
+        "code": "return client.request<List<GameDto>>('GET', '/games',\n  (data) => ResponseParser.[[1]](data, GameDto.fromJson));",
+        "answers": [
+          [
+            "list"
+          ]
+        ],
+        "why": "Корень ответа — JSON-массив.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "fill",
+        "title": "Сериализуй время",
+        "code": "body: {'title': title, 'category': category,\n  'startAt': startAt.[[1]]().[[2]]()}",
+        "answers": [
+          [
+            "toUtc"
+          ],
+          [
+            "toIso8601String"
+          ]
+        ],
+        "why": "По учебному контракту отправляем ISO UTC.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "write",
+        "title": "Реализуй saveResult",
+        "prompt": "POST /games/{id}/result, тело score и seconds, ответ 204. Используй общий клиент.",
+        "starter": "Future<void> saveResult(String id, int score, int seconds) {\n  // Твой код\n}",
+        "checks": [
+          {
+            "label": "POST",
+            "re": "['\"]POST['\"]"
+          },
+          {
+            "label": "Путь result",
+            "re": "/games/\\$\\{Uri\\.encodeComponent\\(id\\)\\}/result"
+          },
+          {
+            "label": "void и тело",
+            "re": "request\\s*<\\s*void\\s*>[\\s\\S]*['\"]score['\"][\\s\\S]*['\"]seconds['\"]"
+          }
+        ],
+        "solution": "Future<void> saveResult(String id, int score, int seconds) {\n  return client.request<void>('POST', '/games/${Uri.encodeComponent(id)}/result',\n    (data) {}, body: {'score': score, 'seconds': seconds});\n}",
+        "hints": [
+          "T = void",
+          "Используй Uri.encodeComponent(id)."
+        ],
+        "why": "Не нужно парсить модель для пустого ответа."
+      }
+    ]
+  },
+  {
+    "id": "architecture",
+    "stage": 3,
+    "title": "13. Clean Architecture, SOLID и DRY: от пакета к приложению",
+    "lead": "Главный архитектурный урок: не просто папки, а направление зависимостей. Разбираем конкретный сценарий получения профиля.",
+    "hours": 4,
+    "sections": [
+      [
+        "Что проверяют сейчас и дальше",
+        "Спринт 2, модуль А: независимый сетевой пакет, SOLID и DRY. Конкурсное задание требует изолированность, абстрагированность, заменяемость, независимое версионирование. Спринты 3–5: основное Flutter-приложение разделено минимум на Domain, Presentation, Data; файлы располагаются по назначению, слои не содержат реализации других слоёв. В частности строки 15–21 критериев: интеграция UIKit, распределение классов, независимость трёх слоёв, SOLID, DRY. За неверную архитектуру критерий слоя может обнулиться; комментарии и логи также обязательны. Не надо искусственно делать UI-папки в сетевом пакете. Но нужно заранее сделать абстракции, чтобы потом подключить его корректно."
+      ],
+      [
+        "Три слоя на примере профиля",
+        "Domain — внутреннее ядро: Entity User, интерфейс UserRepository, GetProfileUseCase, доменные ошибки. Никаких Flutter, http, JSON, Network Layer imports. Data — внешний слой, реализует UserRepository, вызывает ProfileApi из отдельной библиотеки (remote data source), преобразует UserDto → User, преобразует ApiException → ProfileFailure. Presentation — экран, состояние загрузки, ViewModel/Controller, UI. Экран вызывает use case/контроллер и не работает с http или DTO. Точка сборки зависимостей — main или отдельный composition root; знает конкретные реализации и передаёт их по конструкторам.",
+        "Направление исходных зависимостей: Presentation → Domain; Data → Domain; Data → Network Layer. Domain не импортирует Data/Presentation. В момент выполнения запрос идёт из Presentation в Domain и через интерфейс — в Data, затем в библиотеку и сервер. Направление вызовов и направление импортов — разные вещи. Repository interface находится в Domain, implementation — в Data.",
+        {
+          "code": "application/lib/\n  domain/\n    entities/user.dart\n    repositories/user_repository.dart\n    usecases/get_profile_use_case.dart\n    exceptions/profile_failure.dart\n  data/\n    repositories/user_repository_impl.dart\n    mappers/user_mapper.dart\n  presentation/\n    profile/profile_controller.dart\n    profile/profile_page.dart\n  main.dart  // composition root\n\nnetwork_layer/ // отдельный пакет: ApiClient, DTO, APIs, ошибки",
+          "lang": "text"
+        }
+      ],
+      [
+        "Domain: чистый бизнес-контракт",
+        "Entity User — то, что нужно бизнесу приложения, а не весь ответ API. Например UI нужны id и name. UserRepository — абстракция получения User, а не UserDto. GetProfileUseCase принимает интерфейс через конструктор, вызывает его. Если в приложении появится дополнительное правило, оно будет здесь, а не в виджете. ProfileFailure — тип ошибки домена. Каждый класс ниже в своём файле; импорты относительные внутри domain. В примерах шапки иллюстрируют формат, замени дату и номер участника при самостоятельной работе.",
+        {
+          "code": "// domain/entities/user.dart\n// Сущность пользователя для бизнес-логики.\n// Дата создания: 14-12-2026\n// Автор создания: 1\nclass User {\n  final String id;\n  final String name;\n  const User(this.id, this.name);\n}\n\n// domain/repositories/user_repository.dart\nimport '../entities/user.dart';\n// Контракт получения пользователя.\n// Дата создания: 14-12-2026\n// Автор создания: 1\nabstract interface class UserRepository {\n  /// Возвращает User по идентификатору [id].\n  Future<User> getProfile(String id);\n}\n\n// domain/usecases/get_profile_use_case.dart\nimport '../entities/user.dart';\nimport '../repositories/user_repository.dart';\n// Сценарий загрузки профиля.\n// Дата создания: 14-12-2026\n// Автор создания: 1\nclass GetProfileUseCase {\n  final UserRepository repository;\n  GetProfileUseCase(this.repository);\n  /// Загружает пользователя по [id].\n  Future<User> call(String id) => repository.getProfile(id);\n}\n\n// domain/exceptions/profile_failure.dart\n// Ошибка загрузки профиля в домене.\n// Дата создания: 14-12-2026\n// Автор создания: 1\nclass ProfileFailure implements Exception {\n  final String message;\n  const ProfileFailure(this.message);\n}",
+          "lang": "dart"
+        },
+        "Это четыре отдельных файла, не вставляй весь блок в один файл с импортами посередине. UserRepository не знает, откуда будут данные: сервер, кэш или мок. Use case принимает interface, а не UserRepositoryImpl. `call` — специальный метод Dart, поэтому `useCase('123')` эквивалентно `useCase.call('123')`."
+      ],
+      [
+        "Data: mapper, реализация и удалённый источник",
+        "Network Layer уже предоставляет ProfileApi, поэтому в минимальном примере его можно использовать как remote data source; если есть несколько источников/дополнительная логика, выдели отдельный RemoteDataSource. Mapper преобразует DTO в Entity. DTO имеет email и отражает сервер; Entity содержит только id/name. В Data оборачиваем ApiException в ProfileFailure, чтобы Presentation и Domain не зависели от сетевых исключений. Если ошибка — пишем ERROR согласно КЗ. Ниже два файла.",
+        {
+          "code": "// data/mappers/user_mapper.dart\nimport 'package:network_layer/network_layer.dart';\nimport '../../domain/entities/user.dart';\n// Преобразование сетевой модели в сущность.\n// Дата создания: 14-12-2026\n// Автор создания: 1\nclass UserMapper {\n  /// Преобразует [dto] в User.\n  static User toEntity(UserDto dto) => User(dto.id, dto.name);\n}\n\n// data/repositories/user_repository_impl.dart\nimport 'package:network_layer/network_layer.dart';\nimport 'package:logger/logger.dart';\nimport '../../domain/entities/user.dart';\nimport '../../domain/exceptions/profile_failure.dart';\nimport '../../domain/repositories/user_repository.dart';\nimport '../mappers/user_mapper.dart';\n// Реализация получения профиля через сетевой пакет.\n// Дата создания: 14-12-2026\n// Автор создания: 1\nclass UserRepositoryImpl implements UserRepository {\n  final ProfileApi api;\n  final log = Logger();\n  UserRepositoryImpl(this.api);\n  @override\n  Future<User> getProfile(String id) async {\n    try {\n      final dto = await api.getProfile(id);\n      return UserMapper.toEntity(dto);\n    } on ApiException catch (error) {\n      log.e('[UserRepository]: Ошибка — ${error.runtimeType}');\n      throw ProfileFailure(error.message);\n    }\n  }\n}",
+          "lang": "dart"
+        },
+        "Почему нужен mapper? Если сервер изменит `name` на `full_name`, адаптируем DTO и при необходимости mapper. Domain User и экран не меняются. Repository implementation зависит от ProfileApi, а не ProfileApiImpl, поэтому заменяем сетевой пакет через адаптер, реализующий тот же контракт. Не путай сетевой ApiClient с доменным Repository: первый отвечает за транспорт, второй за способ получения бизнес-данных."
+      ],
+      [
+        "Presentation: управление состоянием без GetX",
+        "Контроллер держит User?, isLoading и ошибку. Он зависит только от GetProfileUseCase и Domain. Ниже фрагмент на ChangeNotifier: экран подписывается через ListenableBuilder, а не создаёт HTTP в build. Проверка disposed защищает от уведомления после закрытия экрана. На реальном экране обработай неожиданные исключения безопасно, запиши логи жизни экрана и покажи ошибку по макету 5 секунд. При простом экране допустим State с setState; архитектура сохраняется, если сетевой код остаётся вне UI.",
+        {
+          "code": "import 'package:flutter/foundation.dart';\nimport 'package:logger/logger.dart';\nimport '../../domain/entities/user.dart';\nimport '../../domain/exceptions/profile_failure.dart';\nimport '../../domain/usecases/get_profile_use_case.dart';\n// Состояние экрана профиля.\n// Дата создания: 14-12-2026\n// Автор создания: 1\nclass ProfileController extends ChangeNotifier {\n  final GetProfileUseCase getProfile;\n  final log = Logger();\n  User? user;\n  String? error;\n  bool isLoading = false;\n  bool _disposed = false;\n  ProfileController(this.getProfile);\n\n  /// Загружает профиль [id] и уведомляет экран об изменении состояния.\n  Future<void> load(String id) async {\n    if (isLoading || _disposed) return;\n    isLoading = true;\n    error = null;\n    notifyListeners();\n    try {\n      user = await getProfile(id);\n    } on ProfileFailure catch (e) {\n      log.e('[ProfileController]: Ошибка — ${e.runtimeType}');\n      error = e.message;\n    } catch (e) {\n      log.e('[ProfileController]: Ошибка — ${e.runtimeType}');\n      error = 'Не удалось загрузить профиль';\n    } finally {\n      isLoading = false;\n      if (!_disposed) notifyListeners();\n    }\n  }\n  @override\n  void dispose() {\n    _disposed = true;\n    super.dispose();\n  }\n}",
+          "lang": "dart"
+        },
+        "Этот контроллер — часть приложения следующего спринта, не файл пакета network_layer. Во Flutter-экране вызови controller.load один раз (например initState), а внутри ListenableBuilder(controller) покажи CircularProgressIndicator, ошибку или Text(controller.user?.name ?? ''). Кто создаёт контроллер, тот отвечает за dispose. Не вызывай load в build, иначе перестроение может повторять запрос."
+      ],
+      [
+        "Composition root и DI через конструктор",
+        "В main приложения связываем объекты. Это единственное место, где нужны конкретные реализации одновременно. Используй один общий ApiClient для AuthApi, ProfileApi, GameApi, чтобы токен после входа был доступен остальным. Domain не импортирует пакеты сети. В тесте use case можешь передать FakeUserRepository, вообще не используя HTTP.",
+        {
+          "code": "// Фрагмент main.dart после соответствующих импортов.\nfinal ApiClient client = HttpApiClient(\n  const ApiConfig(baseUrl: 'https://test.example'),\n);\nfinal AuthApi auth = AuthApiImpl(client);\nfinal ProfileApi profile = ProfileApiImpl(client);\nfinal GameApi games = GameApiImpl(client);\nfinal UserRepository repo = UserRepositoryImpl(profile);\nfinal useCase = GetProfileUseCase(repo);\nfinal controller = ProfileController(useCase);",
+          "lang": "dart"
+        },
+        "Для настоящего приложения подставь документированный baseUrl, здесь адрес учебный. Передай controller в экран, auth в сценарий авторизации; не делай их глобальными без необходимости. На завершении владельцы закрывают client и controller. Не требуется GetX: всё собирается обычными конструкторами."
+      ],
+      [
+        "Все пять SOLID на нашем коде",
+        "S — Single Responsibility: ApiConfig хранит настройки, HttpApiClient отправляет, ErrorHandler преобразует ошибки, ResponseParser парсит, DTO описывают данные. Не смешиваем UI и транспорт. O — Open/Closed: добавляем новую операцию или API-сервис, не переписывая общий клиент; новый транспорт реализует ApiClient. L — Liskov: другой ApiClient должен соблюдать тот же контракт Future<T>, токен, ошибки, close; нельзя заменить его на реализацию, которая возвращает null при ошибке. I — Interface Segregation: AuthApi, ProfileApi, GameApi разделены по функциональности; экрану профиля не нужен createGame. D — Dependency Inversion: сервисы зависят от ApiClient, репозиторий от ProfileApi, use case от UserRepository. Реализация передаётся снаружи.",
+        "DRY: baseUrl, headers, timeout и токен в одном месте; HTTP-отправка одна; проверка статуса и ошибки централизованы; общие парсеры object/list; DTO создаются через fromJson; не дублируем код. Схожие строчки `client.request` в операциях не проблема: каждый метод описывает собственный контракт. Не пытайся объединить все 11 методов в огромный switch, чтобы формально «избежать повторов»."
+      ],
+      [
+        "Проверка архитектуры и самостоятельная работа",
+        "Нарисуй стрелки импортов. Открой Domain: нет Flutter, http, network_layer, Data, Presentation. Открой Presentation: нет DTO и прямых HTTP; есть use case и Entity. Открой Data: зависимости от Domain и библиотеки; mapper и преобразование ошибок. Поменяй реализацию UserRepository на Fake, не меняя use case и экран. Объясни эксперту, как новая реализация сетевого транспорта меняет только точку сборки. Практика: сделай такой же сценарий getGames с Entity Game и GameRepository. Не копируй код без понимания; напиши дерево, затем сигнатуры и стрелки."
+      ]
+    ],
+    "questions": [
+      [
+        "Где живёт интерфейс UserRepository?",
+        [
+          "Data",
+          "Domain",
+          "UI Kit"
+        ],
+        1,
+        "Domain определяет контракт получения бизнес-модели."
+      ],
+      [
+        "Может ли Domain импортировать DTO сетевого пакета?",
+        [
+          "Нет, Domain не зависит от внешнего слоя",
+          "Да, всегда",
+          "Только в build"
+        ],
+        0,
+        "DTO относится к контракту данных, Entity — к бизнесу."
+      ],
+      [
+        "Кто преобразует DTO в Entity?",
+        [
+          "Data mapper",
+          "HttpClient",
+          "Widget build"
+        ],
+        0,
+        "Data адаптирует внешний формат для Domain."
+      ],
+      [
+        "Что означает DIP?",
+        [
+          "Высокоуровневый код зависит от абстракций",
+          "Все классы наследуют Widget",
+          "Повторяем JSON во всех методах"
+        ],
+        0,
+        "Реализация передаётся по интерфейсу."
+      ],
+      [
+        "Как проверить LSP клиента?",
+        [
+          "Подменить ApiClient реализацией с тем же поведением",
+          "Поменять цвет",
+          "Удалить ошибки"
+        ],
+        0,
+        "Контракт и ожидаемая семантика должны сохраниться."
+      ],
+      [
+        "Где создаются конкретные зависимости?",
+        [
+          "В Domain UseCase",
+          "В composition root",
+          "В каждом методе API"
+        ],
+        1,
+        "Одна точка сборки связывает реализации."
+      ],
+      [
+        "Зачем разделять AuthApi и GameApi?",
+        [
+          "ISP: клиент использует нужные методы",
+          "Чтобы продублировать HTTP",
+          "Чтобы Domain стал Flutter"
+        ],
+        0,
+        "Маленькие интерфейсы уменьшают лишние зависимости."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "order",
+        "title": "Путь запроса в чистой архитектуре",
+        "lines": [
+          "ProfilePage / Controller",
+          "GetProfileUseCase",
+          "UserRepository (интерфейс)",
+          "UserRepositoryImpl в Data",
+          "ProfileApi и ApiClient в сетевом пакете",
+          "Сервер; DTO преобразуется в User на обратном пути"
+        ],
+        "why": "Вызов идёт через абстракции, Domain не знает Data.",
+        "intro": "Восстанови порядок действий.",
+        "hint": "Сначала подготовь данные, затем обработай результат."
+      },
+      {
+        "t": "fill",
+        "title": "Соблюди DIP",
+        "code": "class GetProfileUseCase {\n  final [[1]] repository;\n  GetProfileUseCase(this.repository);\n}",
+        "answers": [
+          [
+            "UserRepository"
+          ]
+        ],
+        "why": "Зависимость — интерфейс Domain.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "fill",
+        "title": "Mapper",
+        "code": "static User toEntity([[1]] dto) => User(dto.id, dto.name);",
+        "answers": [
+          [
+            "UserDto"
+          ]
+        ],
+        "why": "Data преобразует DTO в Entity.",
+        "hint": "Сверь контракт операции."
+      }
+    ]
+  },
+  {
+    "id": "lib-testing",
+    "stage": 3,
+    "title": "14. Тестирование с нуля: test, expect, MockClient",
+    "lead": "Научимся проверять запросы без интернета. Разбираем тест-кейс, Arrange–Act–Assert и диагностику падения тестов.",
+    "hours": 3,
+    "sections": [
+      [
+        "Что такое тест и тест-кейс",
+        "Тест-кейс — описание условий, действия и ожидаемого результата. Автоматический тест — код, который проверяет это ожидание. Для сетевой библиотеки из задания нужны тесты всех 11 запросов по карточкам: проверяем не только что метод вернул объект, но и фактический HTTP-метод, путь, тело, заголовок, десериализацию/ошибку. Моки не доказывают работу настоящего сервера; они проверяют клиентский код на заданном контракте. Реальный API и тест-кейсы организаторов сверяй отдельно.",
+        "Три этапа Arrange (подготовить мок и данные), Act (вызвать метод и await), Assert (сравнить ожидания). `test('название', () async {...})` регистрирует отдельный тест. `expect(actual, expected)` проверяет результат; `isA<T>()` проверяет тип; `expectLater(future, throwsA(...))` проверяет асинхронную ошибку, его нужно await. Test — dev_dependency. Для чистого Dart `dart test`, не flutter test."
+      ],
+      [
+        "Минимальный тест без HTTP",
+        "В test/simple_test.dart можно сначала написать обычный тест, чтобы увидеть зелёный и красный результат. `expect` — не assert из Dart; библиотека тестов сообщает, что ожидалось и что пришло. Измени 4 на 5 и запусти повторно, прочитай ошибку.",
+        {
+          "code": "import 'package:test/test.dart';\nvoid main() {\n  test('сложение', () {\n    expect(2 + 2, 4);\n  });\n}",
+          "lang": "dart"
+        },
+        {
+          "code": "dart pub add --dev test\ndart test test/simple_test.dart",
+          "lang": "bash"
+        }
+      ],
+      [
+        "MockClient — подмена транспорта",
+        "Мок принимает callback. В тесте callback получит реальный Request, сформированный HttpApiClient, и вернёт заданный Response. Сохраняем request в переменную `late http.Request captured;` — late потому, что присвоим при отправке, затем прочитаем после await. `http.Response.bytes` принимает байты, код и headers. Кодируем JSON UTF-8, чтобы русский текст корректно проверялся. `addTearDown(client.close)` закроет клиент после теста даже при падении. Подмена через конструктор `HttpApiClient(..., client: mock)` — реальная польза DI."
+      ],
+      [
+        "Первый сетевой тест — получение профиля",
+        "Ниже полностью самостоятельный test/profile_example_test.dart, если библиотека уже собрана. Подготовка: mock возвращает пользователя. Действие: ProfileApiImpl(client).getProfile('123'). Проверки: id/name/email, метод GET, путь /users/123, host, Bearer. Если изменить endpoint или парсер, тест должен упасть — значит проверяет реальное поведение.",
+        {
+          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\nimport 'package:http/testing.dart';\nimport 'package:test/test.dart';\nimport 'package:network_layer/network_layer.dart';\n\nvoid main() {\n  test('GET profile: запрос и десериализация', () async {\n    late http.Request captured;\n    final mock = MockClient((request) async {\n      captured = request;\n      final json = {'id': '123', 'name': 'Анна', 'email': 'anna@example.com'};\n      return http.Response.bytes(utf8.encode(jsonEncode(json)), 200,\n        headers: {'content-type': 'application/json; charset=utf-8'});\n    });\n    final client = HttpApiClient(\n      const ApiConfig(baseUrl: 'https://test.example'), client: mock);\n    addTearDown(client.close);\n    client.setToken('test-token');\n    final api = ProfileApiImpl(client);\n\n    final user = await api.getProfile('123');\n\n    expect(user.id, '123');\n    expect(user.name, 'Анна');\n    expect(user.email, 'anna@example.com');\n    expect(captured.method, 'GET');\n    expect(captured.url.path, '/users/123');\n    expect(captured.url.host, 'test.example');\n    expect(captured.headers['authorization'], 'Bearer test-token');\n  });\n}",
+          "lang": "dart"
+        },
+        "Каждую проверку можно объяснить: name проверяет UTF-8 и DTO, id — соответствие входа/выхода, captured.method/path — контракт, authorization — заголовок. В package:http заголовки доступны без учёта регистра. `captured` заполнен к моменту Act с await. Если мок вообще не вызвался, late покажет ошибку и тест не будет ложно зелёным."
+      ],
+      [
+        "Тест POST и тест ошибки",
+        "POST дополнительно проверяет body. Декодируем captured.body, сравниваем Map (не строку JSON: порядок ключей не важен). Для ошибки создаём MockClient с 500 и JSON message; проверяем не текст любого Exception, а конкретный тип ServerException и код. Асинхронный Future проверяем `await expectLater`.",
+        {
+          "code": "expect(jsonDecode(captured.body), {'name': 'Анна', 'email': 'anna@example.com'});\n\n// В тесте, где мок возвращает HTTP 500:\nawait expectLater(api.getProfile('123'),\n  throwsA(isA<ServerException>()\n    .having((error) => error.statusCode, 'statusCode', 500)));",
+          "lang": "dart"
+        },
+        "`having` извлекает поле из объекта ошибки и сравнивает его с ожиданием. Для отсутствия сети mock бросает http.ClientException, затем проверяем NoInternetException. Это не имитация сервера со статусом 404: сети вообще нет. Для таймаута — TimeoutException или незавершающаяся до timeout операция. Для JSON-ошибки — 200 с неверной схемой. В следующем уроке соберём 15 тестов с общим helper."
+      ],
+      [
+        "Как искать причину падения",
+        "Сначала прочитай имя теста и Expected/Actual. Если не совпадает method/path — исправь описание операции по Swagger; если тип ошибки не совпадает — проверь ErrorHandler; если поля DTO null — проверь JSON; если captured не присвоился — проверь DI и await. Если тест ожидает неправильное значение по сравнению с контрактом, исправь тест, а не библиотеку. Не убирай expect, чтобы получить зелёный вывод. Команды: `dart analyze`, `dart test -r expanded`, `dart test test/network_layer_test.dart --plain-name '4. Получение профиля'`."
+      ]
+    ],
+    "questions": [
+      [
+        "Что означает Arrange?",
+        [
+          "Подготовка входных данных и зависимостей",
+          "Проверка результата",
+          "Сохранение commit"
+        ],
+        0,
+        "Act — вызов, Assert — проверка."
+      ],
+      [
+        "Зачем проверять captured.url.path?",
+        [
+          "Чтобы убедиться, что отправлен нужный endpoint",
+          "Чтобы изменить токен",
+          "Чтобы ускорить интернет"
+        ],
+        0,
+        "Тест должен проверять сформированный запрос."
+      ],
+      [
+        "Как проверять асинхронную ошибку?",
+        [
+          "expectLater с throwsA и await",
+          "print(error)",
+          "return null"
+        ],
+        0,
+        "await expectLater проверяет Future."
+      ],
+      [
+        "Как сравнивать JSON-тело без зависимости от порядка ключей?",
+        [
+          "Декодировать и сравнить Map",
+          "Сравнивать только длину строки",
+          "Не проверять тело"
+        ],
+        0,
+        "Структурное сравнение надёжнее."
+      ],
+      [
+        "Что делает addTearDown?",
+        [
+          "Освобождает ресурсы после теста",
+          "Публикует сайт",
+          "Игнорирует ошибку"
+        ],
+        0,
+        "Закрытие клиента даже при падении."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "order",
+        "title": "Arrange — Act — Assert",
+        "lines": [
+          "Создать MockClient с ответом",
+          "Создать HttpApiClient и API через конструктор",
+          "Вызвать метод и await",
+          "Проверить DTO, метод, путь, заголовки",
+          "Освободить ресурсы через зарегистрированный tearDown"
+        ],
+        "why": "Подготовка, действие, проверки и очистка.",
+        "intro": "Восстанови порядок действий.",
+        "hint": "Сначала подготовь данные, затем обработай результат."
+      },
+      {
+        "t": "fill",
+        "title": "Проверь метод запроса",
+        "code": "[[1]](captured.method, 'GET');",
+        "answers": [
+          [
+            "expect"
+          ]
+        ],
+        "why": "Тест проверяет фактическое значение.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "fill",
+        "title": "Проверь ошибку",
+        "code": "await [[1]](api.getProfile('123'), throwsA(isA<ServerException>()));",
+        "answers": [
+          [
+            "expectLater"
+          ]
+        ],
+        "why": "Ошибка приходит через Future.",
+        "hint": "Сверь контракт операции."
+      }
+    ]
+  },
+  {
+    "id": "network-tests",
+    "stage": 3,
+    "title": "15. Все 11 тест-кейсов и четыре сценария ошибок",
+    "lead": "Шаблон тестов на каждый запрос, полный файл из нашего проекта и самостоятельная тренировка.",
+    "hours": 4,
+    "sections": [
+      [
+        "Общие helper-функции — DRY в тестах",
+        "15 тестов не должны каждый раз писать одинаковые 12 строк MockClient. В `mockApi(data, {status=200})` создаём мок, сохраняем captured, сериализуем данные, передаём клиенту, регистрируем addTearDown. Если data == null, передаём пустой List<int>, что соответствует 204. `checkRequest(method,path)` проверяет method, URL path и host. В каждом тесте остаются уникальные входные и выходные данные. Тесты должны быть независимы: создаём новый клиент для каждого, не полагаемся на предыдущий login."
+      ],
+      [
+        "Матрица 11 проверок по конкурсному заданию",
+        "Сверяй actual endpoint с реальными карточками, здесь тренировочная таблица. Каждую строку можно превратить в Arrange–Act–Assert. Код ниже использует именно эти проверки.",
+        {
+          "table": {
+            "headers": [
+              "№ / операция",
+              "Мок (код и данные)",
+              "Что проверить после await"
+            ],
+            "rows": [
+              [
+                "1. login",
+                "200, AuthResultDto JSON",
+                "token, user.id, POST /auth/login, email/password"
+              ],
+              [
+                "2. register",
+                "201, AuthResultDto JSON",
+                "user.name, token, POST /auth/register, name/email/password"
+              ],
+              [
+                "3. updateProfile",
+                "200, UserDto JSON",
+                "name, PUT /users/123, name/email в body"
+              ],
+              [
+                "4. getProfile",
+                "200, UserDto JSON",
+                "id/name/email, GET /users/123, Bearer"
+              ],
+              [
+                "5. logout",
+                "204, пустой ответ",
+                "POST /auth/logout, токен был в запросе; после выхода очищен"
+              ],
+              [
+                "6. createGame",
+                "201, GameDto JSON",
+                "id/startAt, POST /games, title/category/ISO-дата"
+              ],
+              [
+                "7. getGames",
+                "200, массив GameDto",
+                "длина, первый title, GET /games"
+              ],
+              [
+                "8. getGame",
+                "200, GameDto JSON",
+                "id/category, GET /games/42"
+              ],
+              [
+                "9. joinGame",
+                "200, GameDto JSON",
+                "id, POST /games/42/join"
+              ],
+              [
+                "10. getStats",
+                "200, StatsDto JSON",
+                "все четыре счётчика, GET /users/123/statistics"
+              ],
+              [
+                "11. saveResult",
+                "204, пустой ответ",
+                "POST /games/42/result, score/seconds"
+              ]
+            ]
+          }
+        },
+        "Отдельно протестируй получение массива из двух объектов и пустого массива, отсутствие обязательного поля, 401, 409 и другие сценарии по выданным тест-кейсам. В учебном файле 11 успешных тестов и 4 проверки ошибок; это не полный набор всех возможных сценариев и не гарантирует 4,95 балла без соответствия реальным карточкам."
+      ],
+      [
+        "Разбор тестов 1–5",
+        "login и register: мок authJson, Act вызывает соответствующую функцию, Assert проверяет DTO и структуру отправленных данных; тест на register использует статус 201. updateProfile: мок userJson, проверяем PUT и Map тела. getProfile: устанавливаем токен в клиент до Act; проверяем header. logout: до вызова устанавливаем token, мок 204; после выхода делаем второй контрольный request<void> и проверяем, что authorization исчез. Так тест проверяет эффект logout, а не только факт вызова."
+      ],
+      [
+        "Разбор тестов 6–11",
+        "createGame: DateTime.parse фиксированной даты, сравнение даты DTO и ISO тела; не используй DateTime.now в тесте, иначе результат будет нестабильным. getGames: мок List с одним объектом, проверяем length и title. getGame: тот же объект без массива. joinGame: POST, путь /join. getStats: проверяем все поля, не только один счётчик. saveResult: 204, проверяем JSON score/seconds. Важное правило: используем `expect` после await; не забудь `async` у callback теста."
+      ],
+      [
+        "Четыре проверки ошибок",
+        "HTTP 500: мок возвращает message и код, expectLater проверяет ServerException с исходным кодом и сообщением. Нет соединения: MockClient бросает http.ClientException, ожидаем NoInternetException. Таймаут: мок бросает TimeoutException, ожидаем TimeoutApiException; это проверяет преобразование ошибки, а для проверки реального механизма .timeout стоит дополнительно сделать задержку больше config.timeout. Некорректная модель JSON: 200 с отсутствующим name/email, ожидаем ParseException. На чемпионате воспроизводи сценарий из карточки, не подменяй требование произвольным успешным тестом."
+      ],
+      [
+        "Полный файл test/network_layer_test.dart",
+        "Сохрани этот файл только после того, как сам написал один тест GET и один POST. Это итоговый эталон из учебного репозитория; шапки классов и логи уже в библиотеке, пояснения нетривиальных блоков теста — в helper. Для сдачи дополнительно адаптируй документацию и логи тестов к карточкам и правилам эксперта.",
+        {
+          "code": "import 'dart:async';\nimport 'dart:convert';\nimport 'package:http/http.dart' as http;\nimport 'package:http/testing.dart';\nimport 'package:test/test.dart';\nimport 'package:network_layer/network_layer.dart';\n\nvoid main() {\n  const userJson = {'id': '123', 'name': 'Анна', 'email': 'anna@example.com'};\n  const authJson = {'token': 'test-token', 'user': userJson};\n  const gameJson = {\n    'id': '42', 'title': 'Combat', 'category': 'Image',\n    'startAt': '2026-12-11T12:00:00.000Z'\n  };\n  const statsJson = {\n    'earnings': 100, 'imageWins': 3, 'circleWins': 2, 'scheduledGames': 1\n  };\n  late http.Request captured;\n\n  // Создаёт тестовый клиент, записывает запрос и возвращает заданный ответ.\n  ApiClient mockApi(Object? data, {int status = 200}) {\n    final mock = MockClient((request) async {\n      captured = request;\n      return http.Response.bytes(\n        data == null ? [] : utf8.encode(jsonEncode(data)), status,\n        headers: {'content-type': 'application/json; charset=utf-8'},\n      );\n    });\n    final client = HttpApiClient(\n      const ApiConfig(baseUrl: 'https://test.example'), client: mock,\n    );\n    addTearDown(client.close);\n    return client;\n  }\n\n  // Проверяет HTTP-метод и путь отправленного запроса.\n  void checkRequest(String method, String path) {\n    expect(captured.method, method);\n    expect(captured.url.path, path);\n    expect(captured.url.host, 'test.example');\n  }\n\n  test('1. Авторизация', () async {\n    final api = AuthApiImpl(mockApi(authJson));\n    final result = await api.login('anna@example.com', 'test-password');\n    expect(result.token, 'test-token');\n    expect(result.user.id, '123');\n    checkRequest('POST', '/auth/login');\n    expect(jsonDecode(captured.body), {\n      'email': 'anna@example.com', 'password': 'test-password'\n    });\n  });\n\n  test('2. Регистрация', () async {\n    final api = AuthApiImpl(mockApi(authJson, status: 201));\n    final result = await api.register('Анна', 'anna@example.com', 'test-password');\n    expect(result.user.name, 'Анна');\n    expect(result.token, 'test-token');\n    checkRequest('POST', '/auth/register');\n    expect(jsonDecode(captured.body), {\n      'name': 'Анна', 'email': 'anna@example.com', 'password': 'test-password'\n    });\n  });\n\n  test('3. Изменение профиля', () async {\n    final api = ProfileApiImpl(mockApi(userJson));\n    final user = await api.updateProfile('123', 'Анна', 'anna@example.com');\n    expect(user.name, 'Анна');\n    checkRequest('PUT', '/users/123');\n    expect(jsonDecode(captured.body), {\n      'name': 'Анна', 'email': 'anna@example.com'\n    });\n  });\n\n  test('4. Получение профиля', () async {\n    final client = mockApi(userJson);\n    client.setToken('test-token');\n    final api = ProfileApiImpl(client);\n    final user = await api.getProfile('123');\n    expect(user.id, '123');\n    expect(user.name, 'Анна');\n    expect(user.email, 'anna@example.com');\n    checkRequest('GET', '/users/123');\n    expect(captured.headers['authorization'], 'Bearer test-token');\n  });\n\n  test('5. Выход и очистка токена', () async {\n    final client = mockApi(null, status: 204);\n    client.setToken('test-token');\n    final api = AuthApiImpl(client);\n    await api.logout();\n    checkRequest('POST', '/auth/logout');\n    expect(captured.headers['authorization'], 'Bearer test-token');\n    await client.request<void>('GET', '/check', (_) {});\n    expect(captured.headers['authorization'], isNull);\n  });\n\n  test('6. Создание игры', () async {\n    final api = GameApiImpl(mockApi(gameJson, status: 201));\n    final date = DateTime.parse('2026-12-11T12:00:00.000Z');\n    final game = await api.createGame('Combat', 'Image', date);\n    expect(game.id, '42');\n    expect(game.startAt, date);\n    checkRequest('POST', '/games');\n    expect(jsonDecode(captured.body), {\n      'title': 'Combat', 'category': 'Image', 'startAt': date.toIso8601String()\n    });\n  });\n\n  test('7. Список игр', () async {\n    final api = GameApiImpl(mockApi([gameJson]));\n    final games = await api.getGames();\n    expect(games.length, 1);\n    expect(games.first.title, 'Combat');\n    checkRequest('GET', '/games');\n  });\n\n  test('8. Информация об игре', () async {\n    final api = GameApiImpl(mockApi(gameJson));\n    final game = await api.getGame('42');\n    expect(game.id, '42');\n    expect(game.category, 'Image');\n    checkRequest('GET', '/games/42');\n  });\n\n  test('9. Подключение к игре', () async {\n    final api = GameApiImpl(mockApi(gameJson));\n    final game = await api.joinGame('42');\n    expect(game.id, '42');\n    checkRequest('POST', '/games/42/join');\n  });\n\n  test('10. Статистика игрока', () async {\n    final api = ProfileApiImpl(mockApi(statsJson));\n    final stats = await api.getStats('123');\n    expect(stats.earnings, 100);\n    expect(stats.circleWins, 2);\n    expect(stats.imageWins, 3);\n    expect(stats.scheduledGames, 1);\n    checkRequest('GET', '/users/123/statistics');\n  });\n\n  test('11. Сохранение результата', () async {\n    final api = GameApiImpl(mockApi(null, status: 204));\n    await api.saveResult('42', 100, 25);\n    checkRequest('POST', '/games/42/result');\n    expect(jsonDecode(captured.body), {'score': 100, 'seconds': 25});\n  });\n\n  test('Ошибка сервера 500', () async {\n    final api = ProfileApiImpl(mockApi({'message': 'Ошибка сервера'}, status: 500));\n    await expectLater(api.getProfile('123'), throwsA(isA<ServerException>()\n        .having((error) => error.statusCode, 'statusCode', 500)\n        .having((error) => error.message, 'message', 'Ошибка сервера')));\n  });\n\n  test('Нет соединения', () async {\n    final client = HttpApiClient(const ApiConfig(baseUrl: 'https://test.example'),\n      client: MockClient((_) async => throw http.ClientException('offline')));\n    addTearDown(client.close);\n    await expectLater(ProfileApiImpl(client).getProfile('123'),\n        throwsA(isA<NoInternetException>()));\n  });\n\n  test('Превышено время ожидания', () async {\n    final client = HttpApiClient(const ApiConfig(baseUrl: 'https://test.example',\n        timeout: Duration(milliseconds: 10)),\n      client: MockClient((_) async => throw TimeoutException('timeout')));\n    addTearDown(client.close);\n    await expectLater(ProfileApiImpl(client).getProfile('123'),\n        throwsA(isA<TimeoutApiException>()));\n  });\n\n  test('Некорректная модель JSON', () async {\n    final api = ProfileApiImpl(mockApi({'id': '123'}));\n    await expectLater(api.getProfile('123'), throwsA(isA<ParseException>()));\n  });\n}\n",
+          "lang": "dart"
+        }
+      ],
+      [
+        "Запуск и проверка",
+        "Команды запускай из корня пакета. После `dart pub get` проверяй analyzer, затем тесты. Если зависимости установлены, MockClient не требует настоящей сети. Ожидается 15 успешных тестов в учебном примере, но мы не выдаём ожидаемое за фактическое: запусти на своём SDK и разберись с любыми ошибками. Не добавляй тестовые токены и настоящие учётные данные в Git.",
+        {
+          "code": "dart pub get\ndart analyze\ndart test -r expanded",
+          "lang": "bash"
+        }
+      ],
+      [
+        "Самостоятельно: без готового файла",
+        "Составь 11 карточек с именем операции, mock body, кодом, методом и путём. Напиши helper, затем getProfile; добейся зелёного теста. Напиши остальные 10 по таблице, не копируя всё сразу. Временно измени getGame endpoint на /wrong, убедись, что тест падает, верни корректный путь. Повтори для поля body createGame. Если можешь сам объяснить каждый expect и самостоятельно найти причину падения, переходи к полной симуляции."
+      ]
+    ],
+    "questions": [
+      [
+        "Сколько обязательных тестов на операции?",
+        [
+          "Один общий",
+          "11",
+          "Только ошибки"
+        ],
+        1,
+        "Один критерий на каждый из 11 запросов по карточкам."
+      ],
+      [
+        "Что должен проверить тест logout?",
+        [
+          "Только вызов print",
+          "Путь, метод, исходный токен и его очистку после успеха",
+          "Только имя пользователя"
+        ],
+        1,
+        "Проверяем запрос и эффект завершения сессии."
+      ],
+      [
+        "Чем мок массива отличается от объекта?",
+        [
+          "Для getGames корень List, для getGame Map",
+          "Ничем",
+          "Массив передаётся только в header"
+        ],
+        0,
+        "Схема ответа определяет DTO/список."
+      ],
+      [
+        "Как проверить отсутствие интернета?",
+        [
+          "Вернуть статус 500",
+          "Вызвать транспортную ошибку, например ClientException",
+          "Вернуть []"
+        ],
+        1,
+        "При отсутствии соединения HTTP-ответ не получен."
+      ],
+      [
+        "Что проверяет тест с искусственным TimeoutException?",
+        [
+          "Преобразование типа ошибки",
+          "Весь реальный механизм ожидания с задержкой",
+          "Доступность сервера"
+        ],
+        0,
+        "Для реальной задержки нужен отдельный мок с Future.delayed."
+      ],
+      [
+        "Что делать, если тест зелёный, но реальный API другой?",
+        [
+          "Сверить спецификацию и адаптировать тесты и клиент",
+          "Ничего",
+          "Удалить спецификацию"
+        ],
+        0,
+        "Моки проверяют заданный контракт, не внешний сервер."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "fill",
+        "title": "Проверь тело POST",
+        "code": "expect([[1]](captured.body), {'score': 100, 'seconds': 25});",
+        "answers": [
+          [
+            "jsonDecode"
+          ]
+        ],
+        "why": "Сравниваем структуру JSON.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "fill",
+        "title": "Проверь список игр",
+        "code": "final games = await api.getGames();\nexpect(games.[[1]], 1);\nexpect(games.first.title, 'Combat');",
+        "answers": [
+          [
+            "length"
+          ]
+        ],
+        "why": "Проверяем количество и модель.",
+        "hint": "Сверь контракт операции."
+      },
+      {
+        "t": "order",
+        "title": "Проверка logout",
+        "lines": [
+          "Создать клиента с 204 mock response",
+          "Установить test-token",
+          "Вызвать logout и await",
+          "Проверить POST и исходный Authorization",
+          "Выполнить контрольный запрос",
+          "Проверить отсутствие Authorization"
+        ],
+        "why": "Очистка токена проверяется следующим запросом.",
+        "intro": "Восстанови порядок действий.",
+        "hint": "Сначала подготовь данные, затем обработай результат."
+      }
+    ]
+  },
+  {
+    "id": "git",
+    "stage": 4,
+    "title": "16. Git для сетевой библиотеки: ветка, push, PR и merge",
+    "lead": "Конкурсный процесс без лишних команд. Сохраняем библиотеку в отдельном репозитории и сдаём второй спринт.",
+    "hours": 1,
+    "sections": [
+      [
+        "Что проверяют",
+        "В модуле Г три критерия по 0,10: создана ветка для спринта 2; проект корректно сохранён в ветку без необходимости разархивирования; выполнен merge ветки в main (КЗ также требует PR и закрытие). Правила карточек: уточни у эксперта точный порядок этапов, сохраняй коммиты и переводи выполненные карточки в предусмотренный статус, не оставляй работу только локально."
+      ],
+      [
+        "Создание ветки и коммит",
+        "Если репозиторий уже существует, начни с его клонирования/актуальной main. Если это новый локальный пакет и пустой удалённый репозиторий, сначала инициализируй git и привяжи remote, сделай базовый коммит main и push. В учебном примере предполагаем, что main существует. Рабочая ветка `sprint-2` — условное имя, на чемпионате используй требуемое. `git status` покажет незакоммиченные файлы.",
+        {
+          "code": "git switch main\ngit pull origin main\ngit switch -c sprint-2\ngit status\n# После реализации и тестов:\ngit add lib test pubspec.yaml README.md example .gitignore\ngit commit -m \"Реализован сетевой слой спринта 2\"\ngit push -u origin sprint-2",
+          "lang": "bash"
+        },
+        "Если в пакете нет какой-то папки из команды git add, используй `git add .` после проверки git status и .gitignore. Не добавляй .dart_tool, coverage, секреты и сгенерированный мусор. Для каждого этапа карточки создай понятный коммит, если правила требуют. `git log --oneline` покажет SHA."
+      ],
+      [
+        "Pull request и проверка сдачи",
+        "На GitHub открой Pull requests → New pull request: base main, compare sprint-2. Проверь Files changed: только нужные исходники, модели, тесты. Создай PR, проверь, что нет конфликтов, merge и закрой PR согласно правилам. После merge убедись, что main содержит изменения и исходники можно клонировать. Для подключения пакета к приложению используй git ref main или согласованный тег. Версию меняй в pubspec, не забудь `git tag` только при необходимости и по правилам."
+      ],
+      [
+        "Практика",
+        "На отдельном учебном репозитории создай ветку, добавь небольшой файл, коммит, push и PR. Склонируй итоговую main в новую папку, выполни dart pub get, dart analyze, dart test. Если не запускается из чистого клона, исправь зависимости или отсутствующие файлы до сдачи."
+      ]
+    ],
+    "questions": [
+      [
+        "Что должно быть в удалённой ветке?",
+        [
+          "Только ZIP",
+          "Исходные файлы пакета и тестов",
+          "Скриншот IDE"
+        ],
+        1,
+        "Проект должен проверяться без дополнительного разархивирования."
+      ],
+      [
+        "Какой base у PR?",
+        [
+          "main",
+          "sprint-2",
+          "Любой"
+        ],
+        0,
+        "Сливаем ветку спринта в основную."
+      ],
+      [
+        "Зачем чистый клон?",
+        [
+          "Убедиться, что всё необходимое есть в репозитории",
+          "Чтобы удалить историю",
+          "Чтобы не запускать тесты"
+        ],
+        0,
+        "Проверка воспроизводимости сдачи."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "order",
+        "title": "Порядок Git",
+        "lines": [
+          "Обновить main",
+          "Создать ветку sprint-2",
+          "Реализовать, проверить и закоммитить",
+          "Push ветки",
+          "Создать PR в main",
+          "Merge и проверить исходники"
+        ],
+        "why": "История и удалённая ветка сохраняются.",
+        "intro": "Восстанови порядок действий.",
+        "hint": "Сначала подготовь данные, затем обработай результат."
+      }
+    ]
+  },
+  {
+    "id": "sprint2",
+    "stage": 4,
+    "title": "17. Финальная симуляция спринта 2 — 180 минут",
+    "lead": "Критерии, порядок самостоятельной работы, тренировочная карточка и чек-лист. Начинай без готового решения.",
+    "hours": 3,
+    "sections": [
+      [
+        "Полный зачёт по критериям",
+        "Сумма по таблице: архитектура 2,00, сеть 13,64, тесты 4,95, Git 0,30 = 20,89. КЗ выделяет 60 + 70 + 30 + 20 = 180 мин; это один трёхчасовой спринт, не 70 минут. Номер и распределение времени сверяй с расписанием стенда. Предлагаемый порядок внутри спринта ниже — стратегия тренировки, а не новое официальное распределение.",
+        {
+          "table": {
+            "headers": [
+              "Модуль / критерий",
+              "Баллы",
+              "Проверка перед сдачей"
+            ],
+            "rows": [
+              [
+                "А: отдельный пакет",
+                "0,50",
+                "Отдельный проект, Git, pubspec, экспорт"
+              ],
+              [
+                "А: SOLID",
+                "1,00",
+                "Абстракции, DI, малые интерфейсы, один класс — одна задача"
+              ],
+              [
+                "А: DRY",
+                "0,50",
+                "Единые конфиг, клиент, парсер, ошибки"
+              ],
+              [
+                "В: нет соединения",
+                "0,70",
+                "Транспортная ошибка возвращается вызывающему коду"
+              ],
+              [
+                "В: ошибка сервера",
+                "0,84",
+                "Сохраняются HTTP-код и сообщение"
+              ],
+              [
+                "В: 11 запросов",
+                "12,10",
+                "Каждый по 1,10"
+              ],
+              [
+                "Е: 11 тестов",
+                "4,95",
+                "Каждый по 0,45, по карточкам"
+              ],
+              [
+                "Г: ветка, исходники, merge",
+                "0,30",
+                "По 0,10 за каждый пункт"
+              ]
+            ]
+          }
+        },
+        "Отсутствие комментариев и логирования — половина итоговой оценки соответствующего аспекта. Проверяй шапки классов, описание публичных методов и нетривиальных блоков, INFO начала, DEBUG успеха, ERROR в catch. Не логируй секреты."
+      ],
+      [
+        "Учебный контракт на время симуляции",
+        "Закрой исходный репозиторий. Используй эту таблицу как карточку API. В тренировке адрес https://test.example, AuthApi возвращает token, после входа остальные защищённые запросы передают Bearer. Модель UserDto: id,name,email (String); AuthResultDto: token (String), user; GameDto: id,title,category (String), startAt (ISO UTC String → DateTime); StatsDto: earnings,imageWins,circleWins,scheduledGames (int). Реальные поля и статусы будут другими, поэтому тренируй перенос схемы.",
+        {
+          "table": {
+            "headers": [
+              "Операция",
+              "HTTP",
+              "Путь",
+              "JSON body",
+              "Ответ"
+            ],
+            "rows": [
+              [
+                "login",
+                "POST",
+                "/auth/login",
+                "email, password",
+                "200 AuthResultDto"
+              ],
+              [
+                "register",
+                "POST",
+                "/auth/register",
+                "name, email, password",
+                "201 AuthResultDto"
+              ],
+              [
+                "updateProfile",
+                "PUT",
+                "/users/{id}",
+                "name, email",
+                "200 UserDto"
+              ],
+              [
+                "getProfile",
+                "GET",
+                "/users/{id}",
+                "—",
+                "200 UserDto"
+              ],
+              [
+                "logout",
+                "POST",
+                "/auth/logout",
+                "—",
+                "204"
+              ],
+              [
+                "createGame",
+                "POST",
+                "/games",
+                "title, category, startAt",
+                "201 GameDto"
+              ],
+              [
+                "getGames",
+                "GET",
+                "/games",
+                "—",
+                "200 List<GameDto>"
+              ],
+              [
+                "getGame",
+                "GET",
+                "/games/{id}",
+                "—",
+                "200 GameDto"
+              ],
+              [
+                "joinGame",
+                "POST",
+                "/games/{id}/join",
+                "—",
+                "200 GameDto"
+              ],
+              [
+                "getStats",
+                "GET",
+                "/users/{id}/statistics",
+                "—",
+                "200 StatsDto"
+              ],
+              [
+                "saveResult",
+                "POST",
+                "/games/{id}/result",
+                "score, seconds",
+                "204"
+              ]
+            ]
+          }
+        }
+      ],
+      [
+        "Порядок работы на 180 минут",
+        "Сначала 0–10: прочитать контракт и карточки, создать ветку и пакет. 10–30: конфигурация, модели, экспорт. 30–55: интерфейс, общий клиент, парсинг, ошибки, логи. 55–65: первый GET и один тест, убедиться, что схема работает. 65–100: все остальные 10 методов. 100–140: тесты по карточкам (успешные запросы и обязательные ошибки). 140–160: analyze/test, проверить чистую архитектуру, комментарии, логирование, чистый клон. 160–175: commit/push/PR/merge. 175–180: итоговая проверка main. Если работаешь блоками 90+90 с 10-минутным перерывом, рабочее время всё равно 180 мин; на чемпионате следуй официальному расписанию."
+      ],
+      [
+        "Что делать, если застряла",
+        "Не начинай с переписывания всех методов. Уменьши задачу: getProfile + MockClient + DTO + один тест. Если он зелёный, используй общий шаблон для остальных. Если непонятен T — вернись к уроку 07. Если JSON не парсится — распечатай безопасные типы/ключи на учебных данных, проверь Map/List и nullable. Если тест падает — прочитай Expected/Actual. При реальном 401 проверь документацию и заголовки, не публикуй токен. Не добавляй лишние пакеты, экраны, GetX или сложную генерацию кода."
+      ],
+      [
+        "Итоговый чек-лист",
+        "Пакет отдельный и не зависит от UI; базовый URL и настройки централизованы; клиент скрыт за ApiClient; 11 методов реализованы; модели типизированы; 2xx/204 обработаны; нет сети/HTTP/таймаут/JSON ошибки не проглатываются; INFO/DEBUG/ERROR по формату; комментарии на классы и методы; все 11 тест-кейсов и ошибки проверены; `dart analyze`, `dart test` проходят на твоём SDK; в ветке есть исходники, PR merge в main. Можешь объяснить различие DTO и Entity, почему Domain не импортирует Data, где создаются зависимости и почему один клиент хранит токен.",
+        {
+          "checks": [
+            "Отдельный Dart-пакет, pubspec, независимая версия и публичный экспорт.",
+            "Данные из Swagger перенесены в DTO, учтены поля и nullable-типы.",
+            "ApiClient — абстракция, HttpApiClient — реализация, зависимости через конструктор.",
+            "Одна конфигурация, общие заголовки, токен, таймаут, парсер и обработчик ошибок.",
+            "11 запросов соответствуют контракту, успешные ответы и 204 обработаны.",
+            "Нет соединения и ошибка сервера возвращаются вызывающему коду.",
+            "Логи INFO/DEBUG/ERROR, каждый catch с ERROR, без секретов.",
+            "Шапки классов, параметры/результаты публичных методов и пояснения сложных блоков.",
+            "11 обязательных тестов по карточкам, плюс проверки ошибок.",
+            "dart analyze и dart test проверены на локальном SDK.",
+            "Ветка спринта, исходники без архивов, коммиты, PR и merge в main.",
+            "Могу объяснить SOLID/DRY и связь Network Layer с Domain/Data/Presentation."
+          ]
+        }
+      ],
+      [
+        "Переход к спринту 3",
+        "Когда самостоятельно выполняешь всё за 180 минут и можешь объяснить код, подключай библиотеку к Flutter-приложению через Data и доменные Repository interfaces. Вернись к уроку [Clean Architecture](#architecture). Спринт 3 добавляет интеграцию UIKit, экраны, авторизацию/регистрацию и Schedule Game, отображение сетевых ошибок; не смешивай UI с кодом второго спринта. После каждой репетиции зафиксируй фактическое время, какие тесты не прошли и какие критерии потеряны. Не считай учебный контракт реальным API."
+      ],
+      [
+        "Запустить таймер",
+        "Открой [симуляцию](#simulation) и выбери пресет «Спринт 2» — 180 минут. После выполнения отметь пункты чек-листа и зафиксируй ошибки, время и критерии, которые ещё нужно повторить."
+      ]
+    ],
+    "questions": [
+      [
+        "Сколько чистого времени спринт 2?",
+        [
+          "70 мин",
+          "180 мин",
+          "90 мин"
+        ],
+        1,
+        "Модули А 60, В 70, Е 30, Г 20 минут."
+      ],
+      [
+        "Что сделать первым?",
+        [
+          "Все 11 методов с нуля без клиента",
+          "Прочитать контракт, создать ветку и общий каркас",
+          "Создать все Flutter-экраны"
+        ],
+        1,
+        "Порядок уменьшает повторную работу."
+      ],
+      [
+        "Почему нужен отдельный тест на HTTP-ошибку?",
+        [
+          "Это отдельный критерий обработки сбоев",
+          "Чтобы заменить GET",
+          "Потому что успешный запрос невозможен"
+        ],
+        0,
+        "Ошибку нужно вернуть, не скрывать."
+      ],
+      [
+        "Как проверить готовность?",
+        [
+          "Код скопирован",
+          "Можешь написать по контракту без образца, тесты проходят и main содержит исходники",
+          "В репозитории есть ZIP"
+        ],
+        1,
+        "Самостоятельность и воспроизводимость важнее копирования."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "order",
+        "title": "Порядок полной симуляции",
+        "lines": [
+          "Сверить Swagger и создать ветку",
+          "Модели, конфигурация, абстракции",
+          "Универсальный клиент и ошибки",
+          "Один запрос и тест",
+          "Остальные запросы и тесты",
+          "Проверить анализ, логи, архитектуру",
+          "Push, PR, merge и чистый клон"
+        ],
+        "why": "Эта последовательность позволяет не тратить время на дублирование.",
+        "intro": "Восстанови порядок действий.",
+        "hint": "Сначала подготовь данные, затем обработай результат."
+      }
+    ]
+  }
+]

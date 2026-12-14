@@ -227,21 +227,21 @@
     return Math.round((d - now) / 86400000);
   }
   function quizStats() {
-    var q = ud('quiz', {}), keys = Object.keys(q), best = 0;
+    var q = ud('quiz', {}), keys = Object.keys(q).filter(function (k) { return !!byId[k]; }), best = 0;
     keys.forEach(function (k) { best += q[k].best; });
     return { parts: keys.length, avg: keys.length ? Math.round(best / keys.length) : 0 };
   }
   function renderHome() {
     var done = doneMap(), sims = ud('sims', []), qs = quizStats(), dl = daysLeft();
     var next = PARTS.filter(function (p) { return !done[p.id]; })[0];
-    var h = '<div class="hero"><div class="hero-in"><div><h1>Flutter к «Профессионалам»</h1><p>Подготовка к региональному чемпионату «Разработка мобильных приложений»: от «что такое программирование» до разбора каждого спринта.</p></div>' + ring(percent()) + '</div></div><div class="col">';
+    var h = '<div class="hero"><div class="hero-in"><div><h1>Flutter к «Профессионалам»</h1><p>Подготовка к чемпионату: подробный курс сетевого слоя с нуля, чистая архитектура, все 11 запросов и тесты. Dart и Flutter — краткие памятки.</p></div>' + ring(percent()) + '</div></div><div class="col">';
     h += '<div class="facts">' +
       '<div class="fact"><b>' + PARTS.filter(function (p) { return done[p.id]; }).length + '/' + PARTS.length + '</b><span>тем изучено</span></div>' +
       '<div class="fact"><b>' + (qs.parts ? qs.avg + '%' : '—') + '</b><span>средний результат тестов</span></div>' +
       '<div class="fact"><b>' + EX.filter(function (e) { return exDone(e.id); }).length + '/' + EX.length + '</b><span><a href="#practice">упражнений выполнено</a></span></div>' +
       '<div class="fact"><b>' + sims.length + '</b><span>симуляций пройдено</span></div>' +
       '<div class="fact"><b>' + (dl === null ? '—' : dl >= 0 ? dl : 0) + '</b><span>' + (dl === null ? '<a href="#profile">задайте дату чемпионата</a>' : 'дней до чемпионата') + '</span></div></div>';
-    h += '<div class="row">' + (next ? '<a class="cta green" href="#' + next.id + '">Продолжить: ' + esc(next.title) + '</a>' : '<a class="cta green" href="#simulation">Все темы пройдены. К симуляции</a>') + '<a class="cta" href="#simulation">Симуляция</a></div>';
+    h += '<div class="row">' + (next ? '<a class="cta green" href="#' + next.id + '">Продолжить: ' + esc(next.title) + '</a>' : '<a class="cta green" href="#simulation">Все темы пройдены. К симуляции</a>') + '<a class="cta" href="#network-intro">Начать сетевой курс</a><a class="cta" href="#simulation">Симуляция</a></div>';
     h += '<h2 class="sec">План по этапам</h2><div class="road">';
     STAGES.forEach(function (st) {
       var items = PARTS.filter(function (p) { return p.stage === st.n; });
@@ -302,7 +302,7 @@
       var drafts = ud('exd', {});
       body = '<p class="ex-prompt">' + inline(e.prompt).replace(/\n/g, '<br>') + '</p><textarea id="' + e.id + '-code" class="ex-in code" rows="' + Math.min(18, Math.max(7, e.starter.split('\n').length + 3)) + '" spellcheck="false" autocapitalize="none" autocorrect="off" aria-label="Ваш код">' + esc(drafts[e.id] != null ? drafts[e.id] : e.starter) + '</textarea>' +
         '<div class="row"><button type="button" class="cta green sm" data-act="check">Проверить по ключевым словам</button>' + hintBtn + '<button type="button" class="mini" data-act="solution">Показать решение</button><button type="button" class="mini" data-act="dartpad">Открыть DartPad</button><button type="button" class="mini" data-act="resetcode">Сбросить код</button></div>' +
-        '<label class="selfok"><input type="checkbox" data-act="self"' + (st.ok ? ' checked' : '') + '> Я запустила код в DartPad (или на телефоне), и он работает</label>';
+        '<label class="selfok"><input type="checkbox" data-act="self"' + (st.ok ? ' checked' : '') + '> Я запустила код в локальном Dart/Flutter SDK (или DartPad для простых примеров), и он работает</label>';
     }
     card.innerHTML = head + '<div class="ex-body">' + body + '</div><div class="ex-feed" aria-live="polite"></div>';
     root.appendChild(card);
@@ -648,7 +648,7 @@
     if (!s) {
       h += '<p class="lead">Запустите таймер на нужное время, во время работы записывайте, что непонятно или что забыли. В конце симуляция сохранится в историю с датой, заметками и оценкой.</p>';
       h += '<section class="block"><h2 class="blk">Настройка таймера</h2><div class="presets" id="presets">' +
-        [['Спринт 1 (колледж)', 360], ['Сессия 70 мин', 70], ['Сессия 75 мин', 75], ['Спринт 1 (по заданию)', 90], ['Спринт 2', 70], ['Спринты 3–5', 60], ['Спринт 6', 180], ['20 мин', 20]].map(function (p) { return '<button type="button" class="chipbtn" data-min="' + p[1] + '">' + p[0] + ' · ' + fmtShort(p[1] * 60000) + '</button>'; }).join('') + '</div>' +
+        [['Спринт 1 (колледж)', 360], ['Сессия 70 мин', 70], ['Сессия 75 мин', 75], ['Спринт 1 (по заданию)', 180], ['Спринт 2', 180], ['Спринты 3–5', 180], ['Спринт 6', 180], ['20 мин', 20]].map(function (p) { return '<button type="button" class="chipbtn" data-min="' + p[1] + '">' + p[0] + ' · ' + fmtShort(p[1] * 60000) + '</button>'; }).join('') + '</div>' +
         '<div class="timeform"><div><label for="sH">Часы</label><input id="sH" type="number" min="0" max="18" value="1" inputmode="numeric"></div><div><label for="sM">Минуты</label><input id="sM" type="number" min="0" max="59" value="30" inputmode="numeric"></div></div>' +
         '<label for="sT">Название (необязательно)</label><input id="sT" type="text" maxlength="60" placeholder="Например: Спринт 1, UIKit">' +
         '<div class="row"><button class="cta green" type="button" id="simStart">Запустить симуляцию</button></div></section>';
@@ -832,7 +832,7 @@
       var rem = live.status === 'running' ? live.endAt - Date.now() : live.remaining;
       h += '<section class="block live"><h2 class="blk">Сейчас идёт симуляция</h2><p><b>' + esc(live.title || 'Без названия') + '</b> · ' + (live.status === 'running' ? 'идёт, осталось ' + fmtDur(rem) : live.status === 'paused' ? 'на паузе, осталось ' + fmtDur(rem) : 'время вышло, ждёт оценки') + ' · заметок: ' + (live.notes || []).length + '</p>' + ((live.notes || []).length ? '<ul class="notes">' + live.notes.map(function (n) { return noteHtml(n, false); }).join('') + '</ul>' : '') + '</section>';
     }
-    h += '<div class="facts"><div class="fact"><b>' + Math.round(cnt / PARTS.length * 100) + '%</b><span>изучено (' + cnt + ' из ' + PARTS.length + ')</span></div><div class="fact"><b>' + Object.keys(quiz).length + '</b><span>тестов пройдено</span></div><div class="fact"><b>' + Object.keys(d.ex || {}).filter(function (k) { return d.ex[k].ok; }).length + '/' + EX.length + '</b><span>упражнений</span></div><div class="fact"><b>' + sims.length + '</b><span>симуляций</span></div><div class="fact"><b>' + ((d.settings && d.settings.exam) ? esc(d.settings.exam) : '—') + '</b><span>дата чемпионата</span></div></div>';
+    h += '<div class="facts"><div class="fact"><b>' + Math.round(cnt / PARTS.length * 100) + '%</b><span>изучено (' + cnt + ' из ' + PARTS.length + ')</span></div><div class="fact"><b>' + Object.keys(quiz).filter(function (k) { return !!byId[k]; }).length + '</b><span>тестов пройдено</span></div><div class="fact"><b>' + Object.keys(d.ex || {}).filter(function (k) { return exById[k] && d.ex[k].ok; }).length + '/' + EX.length + '</b><span>упражнений</span></div><div class="fact"><b>' + sims.length + '</b><span>симуляций</span></div><div class="fact"><b>' + ((d.settings && d.settings.exam) ? esc(d.settings.exam) : '—') + '</b><span>дата чемпионата</span></div></div>';
     h += '<h2 class="sec">Темы</h2><div class="tablewrap"><table class="plain"><thead><tr><th>Тема</th><th>Изучена</th><th>Тест</th><th>Упражнения</th><th>Заметка</th></tr></thead><tbody>' + PARTS.map(function (p) { var q = quiz[p.id], ex = d.ex || {}, el = EX.filter(function (e) { return e.part === p.id; }), ed = el.filter(function (e) { return ex[e.id] && ex[e.id].ok; }).length; return '<tr><td>' + esc(p.title) + '</td><td>' + (done[p.id] ? '✓' : '—') + '</td><td>' + (q ? q.best + '% (' + q.attempts + ')' : '—') + '</td><td>' + (el.length ? ed + '/' + el.length : '—') + '</td><td>' + (notes[p.id] ? esc(notes[p.id]).slice(0, 160) : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
     h += '<h2 class="sec">Симуляции</h2>' + historyHtml(sims, true);
     return h;
@@ -875,6 +875,7 @@
     clearInterval(studentTimer); panelRefreshers = [];
     var id = decodeURIComponent(location.hash.replace('#', '')) || 'home', cur = id, sec = 0;
     if (id.indexOf('/') > 0) { sec = parseInt(id.split('/')[1], 10) || 0; id = cur = id.split('/')[0]; }
+    if (DATA.aliases && DATA.aliases[id]) { id = cur = DATA.aliases[id]; sec = 0; }
     navSec = sec;
     if (id === 'home') renderHome();
     else if (id === 'quiz') renderQuizHub();
