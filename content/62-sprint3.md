@@ -25,21 +25,27 @@ lead: 1 ч. Первые экраны приложения на архитект
 | Хранение: PDF-политика, соглашение, сессия, последний экран | 1,50 | |
 | Аппаратная часть: фото профиля (галерея/камера) | 4,00 | |
 
+::: warn
 Архитектура здесь стоит **6,2 балла** — почти как вся верстка. Не откладывайте слои «на потом».
+:::
+
+::: idea
+Спринт 3 — первый спринт основного приложения. В нём сходятся всё, что сделано раньше: экраны собираются из UIKit (спринт 1), данные идут через сетевую библиотеку (спринт 2), а код раскладывается по трём слоям (урок 23).
+:::
 
 ## Уроки, которые нужны для спринта 3
 
 | Задача спринта | Урок |
 |---|---|
-| Три слоя, UseCase, DI | [Архитектура](#architecture), [GetX](#lib-getx), [Управление состоянием](#flutter-state) |
-| Splash, онбординг, сессия, последний экран | [Хранение](#lib-storage), [Навигация](#flutter-navigation), [Списки и PageView](#flutter-lists) |
-| Регистрация, вход, проверка email, пароль | [Формы, диалоги и пикеры](#flutter-ui), [Текст и Text.rich](#flutter-text-images) |
-| Прокрутка с фиксированным заголовком | [Списки и слайверы](#flutter-lists), [Раскладка](#flutter-layout) |
-| Меню слева с анимацией и свайпом | [Анимации и жесты](#flutter-animations) |
+| Три слоя, UseCase, DI | [Архитектура](#architecture), [Формы, навигация и состояния](#flutter-ui) |
+| Splash, онбординг, сессия, последний экран | [Хранение](#lib-storage), [Навигация](#flutter-ui), [Вёрстка](#flutter-basics) |
+| Регистрация, вход, проверка email, пароль | [Формы, навигация и состояния](#flutter-ui), [pdfx и Text.rich](#lib-pdf-url) |
+| Прокрутка с фиксированным заголовком | [Вёрстка](#flutter-basics), разбор ниже в разделе «Регистрация и вход» |
+| Меню слева с анимацией и свайпом | `AnimatedContainer`, `GestureDetector`: разбор ниже в этой главе |
 | Schedule Game, системные дата и время | [Формы и пикеры](#flutter-ui), [intl](#lib-svg-intl) |
 | Политика и соглашение в PDF | [pdfx и url_launcher](#lib-pdf-url) |
 | Фото профиля | [image_picker](#lib-image-picker), [Разрешения](#lib-notifications) |
-| Ошибка сети на 5 секунд | [GetX: snackbar](#lib-getx), [http](#lib-http) |
+| Ошибка сети на 5 секунд | [Состояния экрана](#flutter-ui), [Общая обработка ошибок](#network-errors) |
 
 ## Подготовка (первые 10 минут)
 
@@ -51,8 +57,9 @@ lead: 1 ч. Первые экраны приложения на архитект
 
 ## Splash и первый запуск
 
-```dart
-// presentation/screens/splash/splash_screen.dart
+Splash — первый экран. Пока он показывается, приложение решает, куда идти дальше: онбординг (первый запуск), вход (нет сессии) или последний открытый экран.
+
+```{.dart file="presentation/screens/splash/splash_screen.dart"}
 class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
@@ -80,6 +87,10 @@ class _SplashScreenState extends State<SplashScreen> {
 }
 ```
 
+::: warn
+Для краткости здесь `SharedPreferences` читается прямо в экране. В сдаваемом проекте так делать нельзя: экран вызывает сценарий или хранилище через интерфейс (`SessionStorage` из урока [Хранение](#lib-storage)), иначе теряются баллы за архитектуру. Токен лучше хранить в `flutter_secure_storage`.
+:::
+
 Приветственные экраны: `PageView` + `UiPagination` + кнопка «Skip», которая ведёт на **регистрацию**. Флаг `seen_onboarding = true` сохраняйте в момент выхода из онбординга (как через «Пропустить», так и на последнем экране).
 
 ```dart
@@ -92,7 +103,7 @@ PageView(
 
 ## Регистрация и вход
 
-Шаблон: `ЭкранRegistration` → `RegistrationController` → `RegisterUseCase` → `AuthRepository` (интерфейс в domain) → `AuthRepositoryImpl` (в data) → `AuthApi` (сетевая библиотека).
+Путь вызова: `RegistrationScreen` → `RegistrationController` → `RegisterUseCase` → `AuthRepository` (интерфейс в domain) → `AuthRepositoryImpl` (в data) → `AuthApi` (сетевая библиотека).
 
 Проверка email по заданию (только маленькие буквы и цифры в имени и домене):
 
@@ -100,7 +111,7 @@ PageView(
 // Проверяет email на соответствие шаблону name@domenname.ru
 // Принимает: строку [value]. Возвращает: true, если адрес корректен.
 bool isValidEmail(String value) =>
-    RegExp(r'^[a-z0-9]+@[a-z0-9]+\.[a-z]+$').hasMatch(value);
+    RegExp(r'^[a-z0-9]+@[a-z0-9]+\.ru$').hasMatch(value);
 ```
 
 В реальном задании уточните по макету: допустимы ли точки в домене (`mail.co.uk`), нужна ли проверка на «живую» при вводе или при нажатии кнопки.
@@ -127,7 +138,9 @@ void showError(BuildContext context, String text) {
 
 Модуль Г: «данные входа и активная сессия сохраняются после перезапуска» и «сохранять состояние последнего экрана».
 
-```dart
+Две задачи: после входа сохранить токен (и сразу передать его сетевому клиенту), а при каждом переходе запоминать имя открытого экрана. Второе удобно делать через `NavigatorObserver` — объект, которому навигатор сообщает о каждом переходе.
+
+```{.dart file="data/storage + presentation/navigation (фрагменты)"}
 // Сохранение токена после успешного входа
 final prefs = await SharedPreferences.getInstance();
 await prefs.setString('token', result.token);
@@ -294,7 +307,7 @@ Future<void> pickPhoto() async {
 
 ## Подробно: слои для экрана авторизации (структура файлов)
 
-```
+```{.text file="Структура приложения"}
 lib/
   common/di.dart
   domain/
@@ -332,9 +345,9 @@ lib/
 
 ## Подробно: меню слева — вариант без `Drawer`
 
-Если макет требует нестандартного вида, сделайте свою панель:
+Если макет требует нестандартного вида, сделайте свою панель. Идея: поверх содержимого лежит затемнение и панель, которая сдвигается за левый край (`Offset(-1, 0)`), когда меню закрыто, и плавно выезжает, когда открыто.
 
-```dart
+```{.dart file="presentation/widgets/side_menu.dart (фрагмент build)"}
 Stack(children: [
   content,
   if (open) GestureDetector(onTap: close, child: Container(color: Colors.black54)), // затемнение
@@ -378,10 +391,10 @@ Stack(children: [
 ### Задача 2. Регистрация (1,1 + 0,7 прокрутка + 1,1 сеть)
 
 - **Верстка:** компоненты из UIKit, ничего не верстаем заново. Заголовок закреплён, форма прокручивается (`CustomScrollView` + `SliverAppBar(pinned: true)` или `Column` с `Expanded(SingleChildScrollView)`).
-- **Проверка email (0,5):** `RegExp(r'^[\w.+-]+@[\w-]+\.[\w.-]+$')`, ошибка под полем, кнопка неактивна, пока форма невалидна.
-- **Показ пароля (0,2):** иконка-глаз в `AppInput`.
+- **Проверка email (0,5):** функция `isValidEmail` из раздела «Регистрация и вход» (маска из задания), ошибка под полем, кнопка неактивна, пока форма невалидна.
+- **Показ пароля (0,2):** иконка-глаз в `UiTextField` из UIKit.
 - **Согласие:** галочка и ссылки на PDF.
-- **Сеть:** `RegisterController` → `RegisterUseCase` → `AuthRepository` → `AuthApi` из `network_layer`. Успех: сохранить токен, `offAll` на Landing. Ошибка: снекбар 5 секунд.
+- **Сеть:** `RegisterController` → `RegisterUseCase` → `AuthRepository` → `AuthApi` из `network_layer`. Успех: сохранить токен, `pushAndRemoveUntil` на Landing. Ошибка: снекбар 5 секунд.
 
 ### Задача 3. Авторизация (0,7 + 1,1 сеть)
 
@@ -396,7 +409,7 @@ Stack(children: [
 ### Задача 5. Schedule Game (1,1 + 0,1 + 1,1 сеть + 0,05)
 
 - **Поля:** тип игры (Select + BottomSheet из UIKit), дата и время через **системные** `showDatePicker`/`showTimePicker` (0,1), переключатель напоминания.
-- **Publish:** `CreateGameUseCase` → сеть → Success-экран → «Готово» возвращает на Landing через `pushAndRemoveUntil`/`offAllNamed` (назад на форму нельзя).
+- **Publish:** `CreateGameUseCase` → сеть → Success-экран → «Готово» возвращает на Landing через `pushAndRemoveUntil` (назад на форму нельзя).
 - Если включено напоминание — запланировать уведомление (это засчитают в спринте 4, но код можно сделать здесь).
 
 ### Задача 6. Хранение (1,5)
@@ -415,7 +428,7 @@ Stack(children: [
 ### Задача 8. Архитектура (6,2)
 
 - Папки: `domain/`, `data/`, `presentation/`, `common/`. Файл вне папок — −0,1.
-- Domain не импортирует `package:flutter`, `package:get`, `network_layer`.
+- Domain не импортирует `package:flutter`, `network_layer` и пакеты хранения.
 - Presentation не импортирует `data/`.
 - Быстрая проверка: `grep -rn "import" lib/domain | grep -v "domain/"` — должно быть пусто (кроме `dart:`).
 

@@ -24,16 +24,24 @@ lead: 1 ч. Вторая игра, общее завершение и побед
 | Задача спринта | Урок |
 |---|---|
 | Общая основа игр, DRY | [Архитектура](#architecture), [ООП: абстрактные классы](#dart-oop) |
-| Круги разного размера | [Рисование на Canvas](#flutter-custom-paint), [Раскладка: Stack](#flutter-layout) |
-| Перетаскивание кругов | [Анимации и жесты](#flutter-animations) |
-| Таймер и результат | [Асинхронность](#dart-async), [GetX](#lib-getx) |
-| Закрыл игру = проиграл | [Жизненный цикл приложения](#flutter-lifecycle), [Хранение](#lib-storage) |
+| Круги разного размера | `Container` с `BoxShape.circle` или `CustomPaint`: раздел «Логика Circle», [Вёрстка: Stack](#flutter-basics) |
+| Перетаскивание кругов | `ReorderableListView` или `Draggable`: раздел «Логика Circle» |
+| Таймер и результат | [Асинхронность](#dart-async), [Состояния экрана](#flutter-ui) |
+| Закрыл игру = проиграл | [Спринт 4: закрытие игры](#sprint4), [Хранение](#lib-storage) |
 
 ## Общая основа игр
 
+::: idea
+**Абстрактный класс** — заготовка, в которой часть методов уже написана, а часть только объявлена. Наследники обязаны дописать объявленные методы. Так общее поведение (таймер, завершение, отправка результата) пишется один раз, а каждая игра добавляет только своё: как выглядит поле и когда пазл собран.
+:::
+
+::: example
+Настольные игры в одной коробке: правила «кто быстрее, тот победил» и песочные часы общие, а поле и фишки у каждой игры свои.
+:::
+
 Выделите абстракцию, а две игры сделайте её реализациями (O и L из SOLID):
 
-```dart
+```{.dart file="presentation/games/puzzle_game.dart"}
 // domain/entities/game_category.dart
 enum GameCategory { image, circle }
 
@@ -69,7 +77,7 @@ abstract class PuzzleGame extends ChangeNotifier {
 
 Цель: расположить круги в порядке от большего к меньшему. Посмотрите в прототипе, как это выглядит: вложенные круги, которые нужно перетащить на места, или набор кругов, который ставят по порядку в стопку. Ниже — универсальная модель «упорядочить по размеру».
 
-```dart
+```{.dart file="presentation/games/circle_game_controller.dart"}
 class CircleItem {
   final int id;
   final double radius;
@@ -135,15 +143,39 @@ ReorderableListView(
 
 ## Закрытие игры = поражение
 
-То же, что в спринте 4 (`WidgetsBindingObserver`, `PopScope`, флаг `active_game_id`). Вынесите это в общий миксин для игровых экранов, а не копируйте:
+То же, что в спринте 4 (`WidgetsBindingObserver`, `PopScope`, флаг `active_game_id`). Вынесите это в общий базовый класс для игровых экранов, а не копируйте:
 
-```dart
-mixin GameLifecycleMixin<T extends StatefulWidget> on State<T> implements WidgetsBindingObserver {
-  // ... общий код: подписка на lifecycle и вызов onGameAbandoned()
+```{.dart file="presentation/games/game_screen_state.dart"}
+// Общая основа экранов игр: поражение при сворачивании или закрытии.
+// Дата создания: 15-12-2026
+// Автор создания: Иванов И.
+abstract class GameScreenState<T extends StatefulWidget> extends State<T>
+    with WidgetsBindingObserver {
+  PuzzleGame get game;          // контроллер конкретной игры
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!game.finished && state == AppLifecycleState.paused) onGameAbandoned();
+  }
+
+  /// Засчитывает поражение: каждая игра отправляет результат по-своему.
+  void onGameAbandoned();
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 }
 ```
 
-Если мешает `implements WidgetsBindingObserver`, используйте обычный базовый `State`-класс.
+Экраны игр наследуют `GameScreenState` и реализуют только `game` и `onGameAbandoned`.
 
 ## Проверка перед сдачей
 

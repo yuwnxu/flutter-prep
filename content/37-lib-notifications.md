@@ -9,6 +9,14 @@ lead: Локальное уведомление за час до игры (1 б�
 
 ## Какие пакеты и зачем
 
+::: idea
+**Локальное уведомление** создаёт само приложение, без сервера: «через час начнётся игра». Приложение заранее говорит системе телефона «покажи это сообщение в 17:00», и система покажет его, даже если приложение закрыто.
+:::
+
+::: example
+Будильник: вы ставите его вечером и ложитесь спать. Утром звонит система, а не вы. Так же и здесь: приложение «заводит будильник» на время за час до игры.
+:::
+
 | Пакет | Роль |
 |---|---|
 | `flutter_local_notifications` | Показать и запланировать уведомление на устройстве (без сервера) |
@@ -38,7 +46,9 @@ API `flutter_local_notifications` менялся. С **версии 20** все 
 
 ## Инициализация
 
-```dart
+Плагин нужно один раз настроить при запуске приложения: указать часовой пояс, иконку уведомления и попросить разрешение.
+
+```{.dart file="data/services/notification_service.dart"}
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -85,7 +95,9 @@ Future<void> showNow(String title, String body) =>
 
 ## Уведомление за час до игры
 
-```dart
+Вычисляем время «начало минус час». Если оно уже прошло, ничего не планируем. Номер уведомления делаем равным номеру игры: тогда его легко отменить.
+
+```{.dart file="notification_service.dart (продолжение)"}
 Future<void> scheduleReminder({required int gameId, required String title, required DateTime startAt}) async {
   final when = startAt.subtract(const Duration(hours: 1));
   if (when.isBefore(DateTime.now())) {
@@ -156,6 +168,10 @@ await ensurePermission(Permission.camera);
 2. Сверните приложение — уведомление должно прийти.
 3. Проверьте, что при отказе в разрешении приложение не падает.
 4. Верните `hours: 1` перед коммитом!
+
+::: warn
+Забытая тестовая минута вместо часа — частая потеря балла.
+:::
 
 ## Что нужно уметь
 

@@ -357,3 +357,62 @@ details.skill > summary::-webkit-details-marker { display: none; }
 .nav-toc a::before { content: counter(s) ". "; color: var(--muted); }
 .nav-toc a:hover { background: var(--mint); }
 .nav-toc a.on { background: var(--mint-2); font-weight: 700; }
+
+/* ===== панель наставника ===== */
+.col.wide { max-width: 1040px; }
+.stu-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 18px; }
+.stu-card { display: block; border: 2px solid var(--ink); border-radius: 18px; padding: 14px; color: var(--ink); text-decoration: none; background: var(--bg); }
+.stu-card:hover { background: var(--mint); }
+.stu-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 6px; }
+.stu-top b { font: 700 17px var(--f-display); }
+.stu-ago { margin-left: auto; }
+.stu-nums { display: grid; gap: 2px; font-size: 14px; margin: 8px 0 10px; }
+.pbar.sm { display: block; height: 6px; }
+.on-badge { display: inline-block; background: var(--green); border: 2px solid var(--ink); border-radius: 999px; padding: 0 9px; font-size: 12px; font-weight: 800; margin-left: auto; }
+.lead .on-badge { margin: 0 6px 0 0; }
+.stu-sec > summary { cursor: pointer; list-style: none; }
+.stu-sec > summary::-webkit-details-marker { display: none; }
+.stu-sec > summary h2.blk { display: inline; margin: 0; }
+.stu-sec > summary::after { content: "▾"; float: right; font-weight: 800; }
+.stu-sec:not([open]) > summary::after { content: "▸"; }
+.stu-sec[open] > summary { margin-bottom: 10px; }
+.stu-table td, .stu-table th { font-size: 14px; vertical-align: top; }
+.stu-table .stage-row td { background: var(--mint-2); font-weight: 800; }
+.good { color: var(--green-ink); font-weight: 800; }
+.weak { color: #b3261e; font-weight: 800; }
+.attempts { display: grid; gap: 8px; }
+.attempt { border: 2px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.attempt > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.at-date { font-family: var(--f-mono); font-size: 13px; color: var(--muted); }
+.at-name { font-weight: 700; flex: 1; min-width: 180px; }
+.answers { padding-left: 22px; margin: 10px 0 0; display: grid; gap: 8px; }
+.answers li { padding: 6px 10px; border-radius: 10px; }
+.answers .ans-ok { background: var(--mint); }
+.answers .ans-bad { background: #fff1ef; }
+.feed { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.feed li { display: grid; grid-template-columns: 130px 1fr; gap: 10px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.feed-t { font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+@media (max-width: 560px) { .feed li { grid-template-columns: 1fr; gap: 0; } }
+.chartbox.wide svg { max-width: 100%; }
+
+/* ===== подача кода и теории ===== */
+.codewrap.has-head pre { padding-top: 14px; border-top-left-radius: 0; border-top-right-radius: 0; border-top: 0; }
+.code-head { display: flex; align-items: center; gap: 10px; background: var(--ink); color: #e9fff1; border-radius: 14px 14px 0 0; padding: 6px 8px 6px 14px; font: 600 12.5px var(--f-mono); }
+.code-head .cf, .code-head .cl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-head .copy { position: static; }
+.codewrap.folded pre { max-height: 430px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
+.code-more { display: block; margin: 6px auto 0; border: 2px solid var(--ink); background: var(--bg); border-radius: 999px; padding: 4px 14px; font-weight: 800; font-size: 13px; cursor: pointer; }
+.prose dl.explain { margin: -4px 0 18px; border: 2px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px; padding: 10px 14px; display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 8px 14px; background: var(--bg); }
+.prose dl.explain dt { margin: 0; } .prose dl.explain dd { margin: 0; }
+.prose dl.explain dt code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.codewrap + dl.explain { margin-top: -14px; }
+.prose dl.explain::before { content: "Разбор кода"; grid-column: 1 / -1; font: 800 11px var(--f-body); text-transform: uppercase; letter-spacing: .1em; color: var(--green-ink); }
+@media (max-width: 600px) { .prose dl.explain { grid-template-columns: 1fr; gap: 2px; } .prose dl.explain dd { margin-bottom: 8px; } }
+.prose .idea, .prose .example { border-radius: 16px; padding: 14px 16px; margin: 18px 0; }
+.prose .idea { background: #f4f1ff; border: 2px solid #b9a8ff; }
+.prose .example { background: #fff8ec; border: 2px solid #ffcf86; }
+.prose .idea::before, .prose .example::before { display: block; font: 800 11px var(--f-body); text-transform: uppercase; letter-spacing: .1em; margin-bottom: 4px; }
+.prose .idea::before { content: "Суть"; color: #5b3fd1; }
+.prose .example::before { content: "Пример из жизни"; color: #9a5a00; }
+.prose .co-title { font-weight: 800; margin: 0 0 4px; }
+.prose .idea > p:last-child, .prose .example > p:last-child { margin-bottom: 0; } .prose .idea > p:first-of-type, .prose .example > p:first-of-type { margin-top: 0; }

@@ -27,12 +27,12 @@ lead: 1 ч. Самый дорогой спринт: 25,55 балла. Списо
 
 | Задача спринта | Урок |
 |---|---|
-| Discover Combats, Combat Information | [Списки и слайверы](#flutter-lists), [Навигация](#flutter-navigation) |
-| Состояния «загрузка, пусто, ошибка» | [Управление состоянием](#flutter-state), [Списки](#flutter-lists) |
-| Player Information | [Кэш картинок](#lib-cached-image), [Раскладка](#flutter-layout) |
-| Statistics: диаграммы | [fl_chart](#lib-charts), [Рисование на Canvas](#flutter-custom-paint), [intl](#lib-svg-intl) |
-| Игра Image: поле, перестановка | [Анимации и жесты](#flutter-animations), [Списки: GridView](#flutter-lists) |
-| Закрыл игру = проиграл, последний экран | [Жизненный цикл приложения](#flutter-lifecycle), [Хранение](#lib-storage) |
+| Discover Combats, Combat Information | [Вёрстка и списки](#flutter-basics), [Навигация](#flutter-ui) |
+| Состояния «загрузка, пусто, ошибка» | [Состояния экрана](#flutter-ui), разбор ниже в этой главе |
+| Player Information | [Кэш картинок](#lib-cached-image), [Вёрстка](#flutter-basics) |
+| Statistics: диаграммы | [fl_chart](#lib-charts), [Рисование на Canvas — спринт 5](#sprint5), [intl](#lib-svg-intl) |
+| Игра Image: поле, перестановка | Жесты и анимация: разбор ниже в этой главе, [Вёрстка и GridView](#flutter-basics) |
+| Закрыл игру = проиграл, последний экран | разбор ниже в разделе «Закрытие игры = поражение», [Хранение](#lib-storage) |
 | Уведомление за час | [Уведомления и разрешения](#lib-notifications) |
 | Метрика событий игры (заготовка для спринта 6) | [AppMetrica](#lib-appmetrica) |
 
@@ -51,17 +51,20 @@ lead: 1 ч. Самый дорогой спринт: 25,55 балла. Списо
 
 ## Список игр и детали
 
-Шаблон экрана с сетью — одинаковый для всех:
+::: idea
+Любой экран, который загружает данные, находится в одном из трёх состояний: **загрузка**, **данные получены**, **ошибка**. Если описать эти состояния отдельными классами, экран просто выбирает, что нарисовать, и ни одно состояние не будет забыто.
+:::
 
-```dart
+Шаблон экрана с сетью — одинаковый для всех. `sealed class` означает «других вариантов нет»: компилятор проверит, что `switch` обработал все три.
+
+```{.dart file="presentation/common/screen_state.dart"}
 sealed class ScreenState<T> {}
 class Loading<T> extends ScreenState<T> {}
 class Loaded<T> extends ScreenState<T> { final T data; Loaded(this.data); }
 class Failed<T> extends ScreenState<T> { final String message; Failed(this.message); }
 ```
 
-```dart
-// В контроллере
+```{.dart file="Контроллер экрана (фрагмент)"}
 Future<void> load() async {
   state = Loading();
   notifyListeners();
@@ -83,9 +86,9 @@ Future<void> load() async {
 
 ## Статистика: кольцевая диаграмма без пакета
 
-Из задания: «Played Games — количество выигранных игр, **синий круг** — Circle, **красный** — Image». Если нет разрешённого `fl_chart`, нарисуйте сами:
+Из задания: «Played Games — количество выигранных игр, **синий круг** — Circle, **красный** — Image». Если нет разрешённого `fl_chart`, нарисуйте сами. Каждое значение превращается в дугу: её длина пропорциональна доле значения в сумме, а дуги рисуются одна за другой по кругу, начиная сверху.
 
-```dart
+```{.dart file="uikit/lib/src/donut_painter.dart"}
 class DonutPainter extends CustomPainter {
   final List<double> values;     // например [circleWins, imageWins]
   final List<Color> colors;      // [синий, красный]
@@ -97,10 +100,10 @@ class DonutPainter extends CustomPainter {
     final stroke = size.shortestSide * 0.18;
     final rect = Offset.zero & size;
     final area = rect.deflate(stroke / 2);
-    var start = -3.14159 / 2; // начинаем сверху
+    var start = -pi / 2; // начинаем сверху (pi из dart:math)
 
     for (var i = 0; i < values.length; i++) {
-      final sweep = total == 0 ? 0.0 : values[i] / total * 2 * 3.14159;
+      final sweep = total == 0 ? 0.0 : values[i] / total * 2 * pi;
       final paint = Paint()
         ..color = colors[i]
         ..style = PaintingStyle.stroke
@@ -159,9 +162,13 @@ List<int> shuffleTiles(int count, int seed) {
 Не используйте `string.hashCode` как seed, если он должен совпасть на разных устройствах: значение не гарантируется одинаковым между запусками и платформами. Берите числовой `id` игры, либо превращайте строку в число вручную (сумма кодов символов).
 :::
 
-Состояние игры в одном месте (контроллер/Cubit):
+::: example
+Почему одинаковая картинка получается без сервера: `Random(seed)` с одним и тем же числом всегда выдаёт одну и ту же последовательность. Как колода, которую два человека тасуют по одной и той же записанной схеме: порядок карт у обоих совпадёт.
+:::
 
-```dart
+Состояние игры в одном месте — контроллер на `ChangeNotifier`:
+
+```{.dart file="presentation/image_game/image_game_controller.dart"}
 class ImageGameController extends ChangeNotifier {
   final int size;                    // сетка size × size
   late List<int> tiles;              // tiles[позиция] = номер части
@@ -227,7 +234,9 @@ ClipRect(
 
 ## Закрытие игры = поражение
 
-```dart
+Экран подписывается на события жизненного цикла приложения (`WidgetsBindingObserver`). Если во время игры приложение свернули или закрыли, засчитываем поражение. Не забудьте подписаться в `initState` (`WidgetsBinding.instance.addObserver(this)`) и отписаться в `dispose`.
+
+```{.dart file="presentation/image_game/game_screen.dart (фрагмент)"}
 class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   bool _finished = false;
 
@@ -269,7 +278,7 @@ CachedNetworkImage(
 
 ## Локальное уведомление за 1 час
 
-Если в Schedule Game стояла галка, при создании игры (и при загрузке списка, если приложение переустановили) планируйте уведомление.
+Полная версия сервиса — в уроке [Уведомления](#lib-notifications). В проекте этот код живёт в слое Data за интерфейсом `ReminderService`. Если в Schedule Game стояла галка, при создании игры (и при загрузке списка, если приложение переустановили) планируйте уведомление.
 
 ```dart
 final plugin = FlutterLocalNotificationsPlugin();
@@ -292,7 +301,7 @@ Future<void> scheduleReminder(Game game) async {
   final when = game.startAt.subtract(const Duration(hours: 1));
   if (when.isBefore(DateTime.now())) return;      // уже поздно
   await plugin.zonedSchedule(
-    id: game.id.hashCode,                         // id уведомления
+    id: game.id,                                  // числовой id игры: так проще отменить
     title: 'Скоро игра',
     body: 'Через час: ${game.title}',
     scheduledDate: tz.TZDateTime.from(when, tz.local),
@@ -300,7 +309,7 @@ Future<void> scheduleReminder(Game game) async {
       android: AndroidNotificationDetails('games', 'Игры'),
       iOS: DarwinNotificationDetails(),
     ),
-    androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+    androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle, // точный режим требует отдельного разрешения
   );
 }
 ```
@@ -358,7 +367,7 @@ Future<void> scheduleReminder(Game game) async {
 
 ## Подробно: экран с загрузкой, пустотой и ошибкой
 
-Каждый экран с данными должен корректно показывать **четыре состояния**:
+Каждый экран с данными должен корректно показывать **четыре состояния** (к трём классам добавляется «пусто» — это `Loaded` с пустым списком):
 
 | Состояние | Что показать |
 |---|---|
@@ -425,7 +434,7 @@ Widget build(BuildContext context) => switch (controller.state) {
 ### Задача 1. Discover Combats (1,25 + 1,2 сеть)
 
 - **Что:** все созданные и прошедшие игры, переход в детали.
-- **Как:** `GetGamesUseCase` → `GamesController` с состоянием (sealed или `obs`-поля) → `ListView.builder`/`SliverList` с карточками из UIKit. Картинки через `AppNetworkImage`.
+- **Как:** `GetGamesUseCase` → `GamesController` с состоянием `ScreenState` (см. выше) → `ListView.builder`/`SliverList` с карточками из UIKit. Картинки через `AppNetworkImage`.
 - **Проверяют:** список совпадает с данными сервера, есть загрузка и ошибка, тап открывает детали.
 
 ### Задача 2. Combat Information (0,9 + 0,1 + 1,2 сеть)

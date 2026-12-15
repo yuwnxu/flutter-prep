@@ -9,6 +9,10 @@ lead: Требование «все медиа ресурсы должны кэ�
 
 ## Что делает пакет
 
+::: idea
+**Кэш** — сохранённая копия данных, чтобы не загружать их заново. По заданию все картинки из сети должны кэшироваться: второй раз они показываются мгновенно и даже без интернета.
+:::
+
 `Image.network` каждый раз скачивает картинку заново (есть только кэш в памяти до закрытия приложения). `CachedNetworkImage` **сохраняет файл на диск** и при следующем показе берёт его оттуда — даже без интернета.
 
 ```bash
@@ -17,7 +21,9 @@ flutter pub add cached_network_image
 
 ## Базовое использование
 
-```dart
+Виджет принимает адрес картинки и два «запасных» виджета: что показать, пока картинка грузится, и что показать, если загрузить не удалось.
+
+```{.dart file="Картинка игры"}
 CachedNetworkImage(
   imageUrl: game.coverUrl,
   width: double.infinity,
@@ -35,7 +41,9 @@ progressIndicatorBuilder: (context, url, p) =>
     Center(child: CircularProgressIndicator(value: p.progress)),
 ```
 
-`placeholder` и `progressIndicatorBuilder` одновременно указывать нельзя.
+::: warn
+`placeholder` и `progressIndicatorBuilder` одновременно указывать нельзя: выберите что-то одно.
+:::
 
 ## Аватар
 
@@ -60,9 +68,9 @@ CircleAvatar(
 
 ## Компонент для UIKit / common
 
-Чтобы не повторять одинаковые `placeholder` и `errorWidget` на каждом экране (DRY), сделайте свой виджет:
+Чтобы не повторять одинаковые `placeholder` и `errorWidget` на каждом экране (DRY), сделайте свой виджет. Экраны тогда пишут одну строку: `AppNetworkImage(url: game.coverUrl)`.
 
-```dart
+```{.dart file="uikit/lib/src/app_network_image.dart"}
 /// Картинка из сети с кэшем, заглушкой и скруглением.
 class AppNetworkImage extends StatelessWidget {
   const AppNetworkImage({super.key, required this.url, this.radius = 12, this.width, this.height});
@@ -98,7 +106,9 @@ await CachedNetworkImage.evictFromCache(url);           // одна картин
 await DefaultCacheManager().emptyCache();               // весь кэш — import flutter_cache_manager
 ```
 
-Когда пользователь загрузил **новое фото профиля** по тому же адресу, старое останется в кэше. Решение: сбросить кэш этого адреса или добавлять к адресу `?v=<время>`.
+::: example
+Пользователь загрузил **новое фото профиля**, а адрес остался прежним. Приложение покажет старую картинку из кэша. Решение: сбросить кэш этого адреса или добавлять к адресу `?v=<время>`.
+:::
 
 ## Как доказать эксперту, что кэш работает
 

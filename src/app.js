@@ -56,7 +56,8 @@
   function uk(k) { return 'fp:' + user + ':' + k; }
   function ud(k, def) { try { var v = lsGet(uk(k)); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
   function us(k, v) { lsSet(uk(k), JSON.stringify(v)); markDirty(); }
-  function role() { return user && USERS[user] ? USERS[user].role : null; }
+  function role() { return user ? (USERS[user] ? USERS[user].role : 'student') : null; }
+  function displayName(u, d) { return (d && d.settings && d.settings.name) || (USERS[u] && USERS[u].name) || u; }
   function doneMap() { return ud('done', {}); }
   function percent() { var d = doneMap(); return Math.round(PARTS.filter(function (p) { return d[p.id]; }).length / PARTS.length * 100); }
 
@@ -122,6 +123,13 @@
     if (out.sims) out.sims.sort(function (a, b) { return a.date - b.date; });
     var ex = out.ex || {}; Object.keys(remote.ex || {}).forEach(function (k) { if (!ex[k] || (remote.ex[k].ok && !ex[k].ok)) ex[k] = remote.ex[k]; }); out.ex = ex;
     var q = out.quiz || {}; Object.keys(remote.quiz || {}).forEach(function (k) { if (!q[k] || remote.quiz[k].best > q[k].best) q[k] = remote.quiz[k]; }); out.quiz = q;
+    // история тестов и журнал активности: объединяем записи с обоих устройств
+    var seenQ = {}, qh = []; (out.qhist || []).concat(remote.qhist || []).forEach(function (x) { var key = x.at + ':' + x.p; if (!seenQ[key]) { seenQ[key] = 1; qh.push(x); } });
+    out.qhist = qh.sort(function (a, b) { return a.at - b.at; }).slice(-QHIST_MAX);
+    var la = out.act || {}, ra = remote.act || {}, ma = { time: {}, days: {}, log: [], last: Math.max(la.last || 0, ra.last || 0), cur: (la.last || 0) >= (ra.last || 0) ? la.cur : ra.cur };
+    ['time', 'days'].forEach(function (f) { [la[f] || {}, ra[f] || {}].forEach(function (src) { Object.keys(src).forEach(function (k) { ma[f][k] = Math.max(ma[f][k] || 0, src[k]); }); }); });
+    var seenL = {}; (la.log || []).concat(ra.log || []).forEach(function (e) { var key = e.t + ':' + e.k; if (!seenL[key]) { seenL[key] = 1; ma.log.push(e); } });
+    ma.log = ma.log.sort(function (a, b) { return a.t - b.t; }).slice(-ACT_MAX); out.act = ma;
     return out;
   }
   function applyBlob(data) {
@@ -146,6 +154,48 @@
     return getToken().then(function (t) { return sbReq('GET', '/rest/v1/user_data?select=username,data,updated_at&username=neq.' + encodeURIComponent(user) + '&order=updated_at.desc', null, t); });
   }
 
+  /* =============== активность: что делает студент на сайте =============== */
+  // Журнал хранится вместе с прогрессом и уходит в облако, его читает наставник.
+  var ACT_MAX = 400, QHIST_MAX = 200, ACT_STEP = 15000, IDLE_AFTER = 180000;
+  var actTimer = null, lastInput = Date.now(), actPage = 'home', actTicks = 0;
+  function dayKey(ts) { var d = new Date(ts || Date.now()); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); }
+  function tracked() { return !!user && role() !== 'mentor'; }
+  function actGet() { var a = ud('act', null) || {}; a.log = a.log || []; a.time = a.time || {}; a.days = a.days || {}; return a; }
+  function actPut(a, sync) { lsSet(uk('act'), JSON.stringify(a)); if (sync) markDirty(); }
+  function logEvent(k, info) {
+    if (!tracked()) return;
+    var a = actGet(), ev = { t: Date.now(), k: k }, prev = a.log[a.log.length - 1];
+    Object.keys(info || {}).forEach(function (x) { if (info[x] !== undefined) ev[x] = info[x]; });
+    // повторное открытие той же страницы подряд не засоряет журнал
+    if (k === 'open' && prev && prev.k === 'open' && prev.p === ev.p && ev.t - prev.t < 30 * 60000) return;
+    a.log.push(ev); if (a.log.length > ACT_MAX) a.log = a.log.slice(-ACT_MAX);
+    a.last = ev.t; a.cur = { p: actPage, t: ev.t }; actPut(a, true);
+  }
+  function actTick() {
+    // время считаем, только когда вкладка открыта и человек что-то делал за последние 3 минуты
+    if (!tracked() || document.hidden || Date.now() - lastInput > IDLE_AFTER) return;
+    var a = actGet(), now = Date.now(), dk = dayKey(now);
+    a.time[actPage] = (a.time[actPage] || 0) + ACT_STEP;
+    a.days[dk] = (a.days[dk] || 0) + ACT_STEP;
+    var keys = Object.keys(a.days).sort(); if (keys.length > 90) keys.slice(0, keys.length - 90).forEach(function (k) { delete a.days[k]; });
+    a.last = now; a.cur = { p: actPage, t: now };
+    actTicks++; actPut(a, actTicks % 4 === 0); // в облако — примерно раз в минуту
+  }
+  function startActivity() {
+    clearInterval(actTimer); actTicks = 0; lastInput = Date.now();
+    if (!tracked()) return;
+    actTimer = setInterval(actTick, ACT_STEP);
+  }
+  function stopActivity() { clearInterval(actTimer); actTimer = null; }
+  ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove'].forEach(function (ev) {
+    window.addEventListener(ev, function () { lastInput = Date.now(); }, { passive: true, capture: true });
+  });
+  function saveQuizAttempt(rec) {
+    if (!tracked()) return;
+    var h = ud('qhist', []); h.push(rec); if (h.length > QHIST_MAX) h = h.slice(-QHIST_MAX);
+    lsSet(uk('qhist'), JSON.stringify(h)); markDirty();
+  }
+
   /* =============== вход =============== */
   var loginEl = $('login');
   function showLogin(msg) {
@@ -159,21 +209,20 @@
       e.preventDefault();
       var u = $('lu').value.trim().toLowerCase(), p = $('lp').value, rec = USERS[u], btn = loginEl.querySelector('button[type=submit]');
       if (online()) {
-        if (!rec) { $('lerr').textContent = 'Неверный логин или пароль'; return; }
         btn.disabled = true; btn.textContent = 'Вхожу…';
-        signIn(u, p).then(function () { startApp(u); }, function (err) {
+        signIn(u, p).then(function () { startApp(u); logEvent('login'); }, function (err) {
           btn.disabled = false; btn.textContent = 'Войти';
           $('lerr').textContent = err && err.status === 400 ? 'Неверный логин или пароль' : 'Не удалось войти: проверьте интернет и попробуйте снова';
         });
         return;
       }
-      if (rec && rec.hash && sha256('fp1:' + u + ':' + p) === rec.hash) { lsSet('fp_session', u); startApp(u); }
+      if (rec && rec.hash && sha256('fp1:' + u + ':' + p) === rec.hash) { lsSet('fp_session', u); startApp(u); logEvent('login'); }
       else $('lerr').textContent = 'Неверный логин или пароль';
     });
     setTimeout(function () { var f = $('lu'); if (f) f.focus(); }, 50);
   }
   function logout() {
-    var done = function () { stopTicker(); lsDel('fp_session'); auth = null; saveAuth(); user = null; showLogin(); };
+    var done = function () { stopTicker(); stopActivity(); lsDel('fp_session'); auth = null; saveAuth(); user = null; showLogin(); };
     if (online() && auth && lsGet(uk('dirty'))) { push().then(done); } else done();
   }
 
@@ -200,10 +249,10 @@
       h += '</details>';
     });
     h += '<div class="stage-title">Инструменты</div>';
-    [['simulation', 'Симуляция'], ['practice', 'Упражнения'], ['quiz', 'Тесты'], ['profile', 'Профиль и данные']].concat(role() === 'mentor' ? [['student', 'Данные студента']] : []).forEach(function (it) {
+    [['simulation', 'Симуляция'], ['practice', 'Упражнения'], ['quiz', 'Тесты'], ['profile', 'Профиль и данные']].concat(role() === 'mentor' ? [['student', 'Студенты']] : []).forEach(function (it) {
       h += '<a class="nav-item" href="#' + it[0] + '"' + (current === it[0] ? ' aria-current="page"' : '') + '><span class="dot tool"></span><span>' + it[1] + '</span></a>';
     });
-    h += '<div class="side-user"><span>' + esc(USERS[user].name) + ' · ' + esc(user) + '</span><button type="button" class="linkbtn" id="logoutBtn">Выйти</button><span id="syncState" class="sync"></span></div>';
+    h += '<div class="side-user"><span>' + esc(displayName(user, { settings: ud('settings', {}) })) + ' · ' + esc(user) + '</span><button type="button" class="linkbtn" id="logoutBtn">Выйти</button><span id="syncState" class="sync"></span></div>';
     navEl.innerHTML = h;
     navEl.querySelectorAll('details.nav-stage').forEach(function (d) { d.addEventListener('toggle', function () { navOpen[d.dataset.st] = d.open; }); });
     var curA = navEl.querySelector('.nav-item[aria-current]'); if (curA && curA.scrollIntoView) { try { curA.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ничего */ } }
@@ -265,6 +314,7 @@
     var m = exState(), r = m[id] || { tries: 0 };
     r.tries = (r.tries || 0) + 1; if (ok) { r.ok = true; r.at = Date.now(); }
     m[id] = r; us('ex', m);
+    logEvent('ex', { id: id, ok: ok ? 1 : 0 });
   }
   function exOf(partId) { return EX.filter(function (e) { return e.part === partId; }); }
   function exProgress(partId) { var l = exOf(partId); return { done: l.filter(function (e) { return exDone(e.id); }).length, total: l.length }; }
@@ -387,7 +437,7 @@
       }
     });
     var self = card.querySelector('[data-act="self"]');
-    if (self) self.addEventListener('change', function () { if (self.checked) { var m = exState(), r = m[e.id] || { tries: 0 }; r.ok = true; r.at = Date.now(); r.self = true; m[e.id] = r; us('ex', m); card.classList.add('solved'); card.querySelector('[data-st]').textContent = '✓ выполнено'; refreshPanels(); } });
+    if (self) self.addEventListener('change', function () { if (self.checked) { var m = exState(), r = m[e.id] || { tries: 0 }; r.ok = true; r.at = Date.now(); r.self = true; m[e.id] = r; us('ex', m); logEvent('ex', { id: e.id, ok: 1, self: 1 }); card.classList.add('solved'); card.querySelector('[data-st]').textContent = '✓ выполнено'; refreshPanels(); } });
     var ed = card.querySelector('textarea.ex-in.code');
     if (ed) { var tmr; ed.addEventListener('input', function () { clearTimeout(tmr); tmr = setTimeout(function () { var dd = ud('exd', {}); dd[e.id] = ed.value; us('exd', dd); }, 500); }); ed.addEventListener('keydown', function (k) { if (k.key === 'Tab') { k.preventDefault(); var st0 = ed.selectionStart; ed.value = ed.value.slice(0, st0) + '  ' + ed.value.slice(ed.selectionEnd); ed.selectionStart = ed.selectionEnd = st0 + 2; } }); }
   }
@@ -453,7 +503,7 @@
   /* =============== тест (общий движок) =============== */
   function mountQuiz(el, ids, opts) {
     opts = opts || {};
-    var st = { items: shuffle(ids), i: 0, score: 0, missed: [] };
+    var st = { items: shuffle(ids), i: 0, score: 0, missed: [], started: Date.now(), answers: [] };
     function record(q, ok) {
       var wrong = ud('wrong', []), idx = wrong.indexOf(q.id);
       if (ok && idx >= 0) wrong.splice(idx, 1);
@@ -466,6 +516,8 @@
         var res = ud('quiz', {}), r = res[opts.partId] || { best: 0, attempts: 0 };
         r.best = Math.max(r.best, pc); r.last = pc; r.attempts++; r.at = Date.now(); res[opts.partId] = r; us('quiz', res);
       }
+      saveQuizAttempt({ at: Date.now(), p: opts.partId || null, mode: opts.mode || null, s: st.score, n: total, pc: pc, sec: Math.round((Date.now() - st.started) / 1000), a: st.answers });
+      logEvent('quiz', { p: opts.partId || undefined, mode: opts.mode || undefined, s: st.score, n: total, pc: pc });
       var h = '<div class="quiz-card"><div class="qnum">Результат</div><div class="score">' + st.score + ' / ' + total + '</div><p class="lead">' + (pc >= 80 ? 'Отличный результат.' : pc >= 50 ? 'Неплохо. Повторите подтемы с ошибками.' : 'Вернитесь к теории и попробуйте снова.') + '</p>';
       if (st.missed.length) {
         var seen = {}; h += '<div class="results">';
@@ -474,7 +526,7 @@
       }
       h += '<div class="row"><button type="button" class="cta green" id="qAgain">Пройти ещё раз</button></div></div>';
       el.innerHTML = h;
-      $('qAgain').addEventListener('click', function () { st = { items: shuffle(ids), i: 0, score: 0, missed: [] }; step(); });
+      $('qAgain').addEventListener('click', function () { st = { items: shuffle(ids), i: 0, score: 0, missed: [], started: Date.now(), answers: [] }; step(); });
       if (opts.onFinish) opts.onFinish(pc);
     }
     function step() {
@@ -491,6 +543,7 @@
           if (answered) return; answered = true;
           var ok = +b.dataset.k === q.a;
           if (ok) st.score++; else st.missed.push(q);
+          st.answers.push([q.id, +b.dataset.k]);
           record(q, ok);
           el.querySelectorAll('.opt').forEach(function (x) { x.disabled = true; if (+x.dataset.k === q.a) x.classList.add('right'); });
           if (!ok) b.classList.add('wrong');
@@ -530,7 +583,7 @@
       clearTimeout(timer);
       timer = setTimeout(function () { var n = ud('notes', {}); n[p.id] = ta.value; us('notes', n); $('noteSaved').textContent = 'Сохранено'; }, 400);
     });
-    $('doneBox').addEventListener('change', function (e) { var d = doneMap(); if (e.target.checked) d[p.id] = 1; else delete d[p.id]; us('done', d); renderNav(p.id); });
+    $('doneBox').addEventListener('change', function (e) { var d = doneMap(); if (e.target.checked) d[p.id] = 1; else delete d[p.id]; us('done', d); logEvent(e.target.checked ? 'done' : 'undone', { p: p.id }); renderNav(p.id); });
     var tp = $('toPractice'); if (tp) tp.addEventListener('click', function (e) { e.preventDefault(); $('practiceBlock').scrollIntoView({ behavior: 'smooth' }); });
     var tq = $('toQuiz'); if (tq) tq.addEventListener('click', function (e) { e.preventDefault(); $('quizBlock').scrollIntoView({ behavior: 'smooth' }); });
   }
@@ -540,6 +593,18 @@
       var code = pre.querySelector('code') || pre;
       var lang = (pre.className.match(/\b(dart|yaml|bash|xml|json)\b/) || [])[1];
       var w = document.createElement('div'); w.className = 'codewrap'; pre.parentNode.insertBefore(w, pre); w.appendChild(pre);
+      // шапка карточки кода: файл или язык
+      var file = pre.getAttribute('data-file'), LN = { dart: 'Dart', yaml: 'pubspec.yaml / YAML', bash: 'Терминал', xml: 'XML', json: 'JSON' };
+      var hd = document.createElement('div'); hd.className = 'code-head';
+      hd.innerHTML = file ? '<span class="cf">📄 ' + esc(file) + '</span>' : '<span class="cl">' + esc(LN[lang] || 'Код') + '</span>';
+      w.insertBefore(hd, pre); w.classList.add('has-head');
+      var lines = code.textContent.split('\n').length;
+      if (lines > 28) {
+        w.classList.add('folded');
+        var more = document.createElement('button'); more.type = 'button'; more.className = 'code-more'; more.textContent = 'Показать весь код (' + lines + ' строк)';
+        more.addEventListener('click', function () { var f = w.classList.toggle('folded'); more.textContent = f ? 'Показать весь код (' + lines + ' строк)' : 'Свернуть код'; });
+        w.appendChild(more);
+      }
       if (lang) code.className = 'language-' + lang;
       if (window.hljs && lang) { try { window.hljs.highlightElement(code); } catch (e) { /* без подсветки */ } }
       var b = document.createElement('button'); b.className = 'copy'; b.type = 'button'; b.textContent = 'Копировать';
@@ -549,7 +614,7 @@
         function fallback() { var r = document.createRange(); r.selectNodeContents(code); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Выделено'; }
         try { navigator.clipboard.writeText(text).then(ok, fallback); } catch (e) { fallback(); }
       });
-      w.appendChild(b);
+      hd.appendChild(b);
     });
     // подтемы: каждый h2 становится раскрывающимся блоком
     var kids = Array.prototype.slice.call(root.childNodes), frag = document.createDocumentFragment(), cur = null, secs = [];
@@ -599,7 +664,7 @@
         if (m === 'rand') ids = shuffle(QUIZ).slice(0, 10).map(function (q) { return q.id; });
         else if (m === 'wrong') ids = shuffle(wrong).slice(0, 15);
         else { var n = +m.slice(2); ids = shuffle(QUIZ.filter(function (q) { return byId[q.part].stage === n; })).slice(0, 12).map(function (q) { return q.id; }); }
-        mountQuiz($('hubMount'), ids, {}); $('hubMount').scrollIntoView({ behavior: 'smooth' });
+        mountQuiz($('hubMount'), ids, { mode: m }); $('hubMount').scrollIntoView({ behavior: 'smooth' });
       });
     });
   }
@@ -682,6 +747,7 @@
         if (ms <= 0) { $('sM').focus(); return; }
         var now = Date.now();
         simSave({ status: 'running', title: $('sT').value.trim(), planned: ms, startedAt: now, endAt: now + ms, notes: [] });
+        logEvent('simstart', { name: $('sT').value.trim() || undefined, min: Math.round(ms / 60000) });
         renderSim();
       });
       return;
@@ -711,7 +777,7 @@
         var c = simState(), sims = ud('sims', []);
         var score = $('svScore').value === '' ? null : +$('svScore').value, max = +$('svMax').value || 100;
         sims.push({ id: String(Date.now()), n: sims.length + 1, name: $('svName').value.trim() || 'Симуляция ' + (sims.length + 1), date: c.startedAt, planned: c.planned, spent: elapsed(c), score: score, max: max, rating: rating, comment: $('svComment').value.trim(), notes: c.notes });
-        us('sims', sims); simSave(null); stopTicker(); renderSim();
+        us('sims', sims); logEvent('sim', { name: sims[sims.length - 1].name, score: score, max: max }); simSave(null); stopTicker(); renderSim();
       });
     }
   }
@@ -776,7 +842,7 @@
   /* =============== профиль, экспорт и импорт =============== */
   function exportData() {
     var out = { v: 1, app: 'flutter-prep', user: user, exportedAt: Date.now(), data: {} };
-    ['done', 'quiz', 'wrong', 'notes', 'sims', 'settings', 'ex', 'exd'].forEach(function (k) { out.data[k] = ud(k, k === 'wrong' || k === 'sims' ? [] : {}); });
+    ['done', 'quiz', 'wrong', 'notes', 'sims', 'settings', 'ex', 'exd', 'act', 'qhist'].forEach(function (k) { out.data[k] = ud(k, k === 'wrong' || k === 'sims' ? [] : {}); });
     PARTS.forEach(function (p) { var c = ud('chk_' + p.id, null); if (c) out.data['chk_' + p.id] = c; });
     return out;
   }
@@ -787,13 +853,15 @@
   }
   function renderProfile() {
     var st = ud('settings', {}), isM = role() === 'mentor';
-    var h = '<div class="col"><div class="crumb">Инструменты</div><h1 class="h1s">Профиль и данные</h1><p class="lead">Вы вошли как <b>' + esc(USERS[user].name) + '</b> (' + esc(user) + ', ' + (isM ? 'наставник' : 'студент') + ').</p>';
+    var h = '<div class="col"><div class="crumb">Инструменты</div><h1 class="h1s">Профиль и данные</h1><p class="lead">Вы вошли как <b>' + esc(displayName(user, { settings: st })) + '</b> (' + esc(user) + ', ' + (isM ? 'наставник' : 'студент') + ').</p>';
+    if (!isM) h += '<section class="block"><h2 class="blk">Как вас зовут</h2><label for="myName">Имя и фамилия (их видит наставник)</label><input id="myName" maxlength="60" value="' + esc(st.name || '') + '"></section>';
     h += '<section class="block"><h2 class="blk">Дата чемпионата</h2><label for="exam">Когда региональный этап?</label><input id="exam" type="date" value="' + esc(st.exam || '') + '"><div class="muted small" id="examInfo"></div></section>';
     h += '<section class="block"><h2 class="blk">Резервная копия</h2><p class="muted">Прогресс хранится в браузере на этом устройстве. Чтобы перенести его на другое устройство или показать наставнику, сохраните файл.</p><div class="row"><button class="cta green" type="button" id="exBtn">Скачать файл с данными</button><button class="cta" type="button" id="exCopy">Скопировать как текст</button></div><div class="muted small" id="exInfo"></div></section>';
     if (!isM) h += '<section class="block"><h2 class="blk">Восстановить из файла</h2><p class="muted">Нужно только если вы хотите вернуть данные из скачанной копии. Данные из файла заменят текущие.</p><label for="imFile">Файл .json</label><input id="imFile" type="file" accept="application/json,.json"><label for="imText">или вставьте текст</label><textarea id="imText" rows="3" placeholder="Вставьте содержимое файла"></textarea><div class="row"><button class="cta green" type="button" id="imBtn">Восстановить</button></div><div class="muted small" id="imInfo" role="status"></div></section>';
-    h += '<section class="block"><h2 class="blk">Синхронизация</h2><p class="muted">' + (online() ? 'Данные автоматически сохраняются в облаке после каждого действия и подтягиваются при входе с любого устройства.' : 'Онлайн-режим не настроен: данные хранятся только в этом браузере.') + (isM ? ' Ваши страницы «Данные студента» обновляются сами.' : ' Наставник видит ваш прогресс онлайн.') + '</p><div class="row"><button class="cta" type="button" id="syncNow"' + (online() ? '' : ' disabled') + '>Синхронизировать сейчас</button></div></section>';
+    h += '<section class="block"><h2 class="blk">Синхронизация</h2><p class="muted">' + (online() ? 'Данные автоматически сохраняются в облаке после каждого действия и подтягиваются при входе с любого устройства.' : 'Онлайн-режим не настроен: данные хранятся только в этом браузере.') + (isM ? ' Страница «Студенты» обновляется сама.' : ' Наставник видит ваш прогресс онлайн.') + '</p><div class="row"><button class="cta" type="button" id="syncNow"' + (online() ? '' : ' disabled') + '>Синхронизировать сейчас</button></div></section>';
     h += '<section class="block"><h2 class="blk">Выход</h2><div class="row"><button class="cta" type="button" id="loPro">Выйти из аккаунта</button></div></section></div>';
     main.innerHTML = h;
+    if ($('myName')) $('myName').addEventListener('change', function () { var s2 = ud('settings', {}); s2.name = $('myName').value.trim(); us('settings', s2); renderNav('profile'); });
     $('exam').addEventListener('change', function () { var s = ud('settings', {}); s.exam = $('exam').value; us('settings', s); var d = daysLeft(); $('examInfo').textContent = d === null ? '' : d >= 0 ? 'Осталось дней: ' + d : 'Дата уже прошла'; });
     var d0 = daysLeft(); if (d0 !== null) $('examInfo').textContent = d0 >= 0 ? 'Осталось дней: ' + d0 : 'Дата уже прошла';
     $('exBtn').addEventListener('click', function () {
@@ -823,34 +891,144 @@
     }
     $('loPro').addEventListener('click', logout);
   }
-  var studentTimer = null;
-  function studentHtml(row) {
-    var d = row.data || {}, done = d.done || {}, quiz = d.quiz || {}, sims = d.sims || [], notes = d.notes || {}, live = d.simcur;
-    var cnt = PARTS.filter(function (p) { return done[p.id]; }).length;
-    var h = '<h2 class="sec" style="margin-top:8px">' + esc(row.username) + '</h2><p class="muted">Данные обновлены ' + fmtDate(Date.parse(row.updated_at)) + '. Страница обновляется сама каждые 15 секунд.</p>';
+  /* =============== панель наставника: все студенты и их действия =============== */
+  var studentTimer = null, stuCache = null;
+  function ago(ts) {
+    if (!ts) return 'никогда';
+    var s = Math.round((Date.now() - ts) / 1000);
+    if (s < 90) return 'только что';
+    if (s < 3600) return Math.round(s / 60) + ' мин назад';
+    if (s < 86400) return Math.round(s / 3600) + ' ч назад';
+    var d = Math.round(s / 86400); return d === 1 ? 'вчера' : d + ' дн. назад';
+  }
+  function minutes(ms) { var m = Math.round((ms || 0) / 60000); if (m < 60) return m + ' мин'; return Math.floor(m / 60) + ' ч ' + (m % 60 ? m % 60 + ' мин' : ''); }
+  function pageName(id) {
+    if (!id) return '—';
+    if (byId[id]) return byId[id].num + ' ' + byId[id].title;
+    if (id.indexOf('practice-') === 0 && byId[id.slice(9)]) return 'Упражнения: ' + byId[id.slice(9)].title;
+    return { home: 'План изучения', quiz: 'Тесты', practice: 'Упражнения', simulation: 'Симуляция', profile: 'Профиль' }[id] || id;
+  }
+  function pageLink(id) { return byId[id] ? '<a href="#' + esc(id) + '">' + esc(pageName(id)) + '</a>' : esc(pageName(id)); }
+  var MODE_NAMES = { rand: 'Случайные 10 вопросов', wrong: 'Работа над ошибками' };
+  function quizName(r) { if (r.p) return pageName(r.p); if (r.mode && MODE_NAMES[r.mode]) return MODE_NAMES[r.mode]; if (r.mode && r.mode.indexOf('st') === 0) { var n = +r.mode.slice(2), st = STAGES.filter(function (x) { return x.n === n; })[0]; return 'Этап ' + n + (st ? ': ' + st.title : ''); } return 'Тест'; }
+  function lastActive(row) { var a = (row.data || {}).act || {}; return Math.max(a.last || 0, Date.parse(row.updated_at) || 0); }
+  function isOnline(row) { var a = (row.data || {}).act || {}; return !!(a.last && Date.now() - a.last < 3 * 60000); }
+  function stuStats(row) {
+    var d = row.data || {}, done = d.done || {}, quiz = d.quiz || {}, ex = d.ex || {}, a = d.act || {}, days = a.days || {};
+    var lessons = PARTS.filter(function (p) { return done[p.id]; }).length;
+    var qk = Object.keys(quiz).filter(function (k) { return !!byId[k]; });
+    var avg = qk.length ? Math.round(qk.reduce(function (s, k) { return s + (quiz[k].best || 0); }, 0) / qk.length) : null;
+    var week = 0; for (var i = 0; i < 7; i++) week += days[dayKey(Date.now() - i * 86400000)] || 0;
+    var total = Object.keys(a.time || {}).reduce(function (s, k) { return s + a.time[k]; }, 0);
+    return { lessons: lessons, tests: qk.length, avg: avg, ex: Object.keys(ex).filter(function (k) { return exById[k] && ex[k].ok; }).length, week: week, total: total, attempts: (d.qhist || []).length };
+  }
+  function bar(pc) { return '<span class="pbar sm"><i style="width:' + Math.max(0, Math.min(100, pc)) + '%"></i></span>'; }
+  function overviewHtml(rows) {
+    if (!rows.length) return '<p class="lead">Студенты ещё ни разу не входили на сайт. Как добавить студента, написано ниже.</p>';
+    rows = rows.slice().sort(function (a, b) { return lastActive(b) - lastActive(a); });
+    var on = rows.filter(isOnline).length;
+    var h = '<div class="facts small"><div class="fact"><b>' + rows.length + '</b><span>студентов</span></div><div class="fact"><b>' + on + '</b><span>сейчас на сайте</span></div><div class="fact"><b>' + rows.filter(function (r) { return Date.now() - lastActive(r) < 7 * 86400000; }).length + '</b><span>заходили за неделю</span></div></div>';
+    h += '<div class="stu-list">';
+    rows.forEach(function (r) {
+      var s = stuStats(r), a = (r.data || {}).act || {}, pc = Math.round(s.lessons / PARTS.length * 100);
+      h += '<a class="stu-card" href="#stu-' + encodeURIComponent(r.username) + '"><div class="stu-top"><b>' + esc(displayName(r.username, r.data)) + '</b><span class="muted small">' + esc(r.username) + '</span>' + (isOnline(r) ? '<span class="on-badge">на сайте</span>' : '<span class="muted small stu-ago">' + ago(lastActive(r)) + '</span>') + '</div>';
+      if (isOnline(r) && a.cur) h += '<div class="small">Сейчас: ' + esc(pageName(a.cur.p)) + '</div>';
+      h += '<div class="stu-nums"><span><b>' + pc + '%</b> уроков (' + s.lessons + '/' + PARTS.length + ')</span><span><b>' + (s.avg === null ? '—' : s.avg + '%') + '</b> средний тест, сдано тем: ' + s.tests + '</span><span><b>' + s.ex + '/' + EX.length + '</b> упражнений</span><span><b>' + minutes(s.week) + '</b> за 7 дней</span></div>' + bar(pc) + '</a>';
+    });
+    return h + '</div>';
+  }
+  function daysChart(days) {
+    var n = 14, vals = [], max = 0;
+    for (var i = n - 1; i >= 0; i--) { var ts = Date.now() - i * 86400000, v = Math.round((days[dayKey(ts)] || 0) / 60000); vals.push({ ts: ts, v: v }); if (v > max) max = v; }
+    var W = 560, H = 140, pad = 22, bw = (W - pad * 2) / n;
+    var bars = vals.map(function (x, i) { var hh = max ? (H - pad * 2) * x.v / max : 0, d = new Date(x.ts); return '<g><rect x="' + (pad + i * bw + 3) + '" y="' + (H - pad - hh) + '" width="' + (bw - 6) + '" height="' + Math.max(hh, x.v ? 2 : 0) + '" rx="3" fill="#00d95f" stroke="#0a1f13" stroke-width="1.5"><title>' + two(d.getDate()) + '.' + two(d.getMonth() + 1) + ': ' + x.v + ' мин</title></rect>' + (x.v ? '<text x="' + (pad + i * bw + bw / 2) + '" y="' + (H - pad - hh - 4) + '" font-size="9" text-anchor="middle" fill="#0a1f13">' + x.v + '</text>' : '') + '<text x="' + (pad + i * bw + bw / 2) + '" y="' + (H - 6) + '" font-size="9" text-anchor="middle" fill="#476355">' + two(d.getDate()) + '.' + two(d.getMonth() + 1) + '</text></g>'; }).join('');
+    return '<div class="chartbox wide"><b class="small">Минут на сайте по дням (последние 2 недели)</b><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Время на сайте по дням"><line x1="' + pad + '" y1="' + (H - pad) + '" x2="' + (W - pad) + '" y2="' + (H - pad) + '" stroke="#cfeedb"/>' + bars + '</svg></div>';
+  }
+  function eventText(e, d) {
+    switch (e.k) {
+      case 'login': return 'Вход на сайт';
+      case 'open': return 'Открыт раздел: ' + pageLink(e.p);
+      case 'done': return 'Урок отмечен изученным: ' + pageLink(e.p);
+      case 'undone': return 'Снята отметка «изучено»: ' + pageLink(e.p);
+      case 'quiz': return 'Тест «' + esc(quizName(e)) + '»: <b>' + e.s + ' из ' + e.n + '</b> (' + e.pc + '%)';
+      case 'ex': var x = exById[e.id]; return (e.ok ? (e.self ? 'Упражнение отмечено выполненным' : 'Упражнение решено') : 'Ошибка в упражнении') + (x ? ' «' + esc(x.title) + '» (' + esc(pageName(x.part)) + ')' : '');
+      case 'simstart': return 'Начата симуляция' + (e.name ? ' «' + esc(e.name) + '»' : '') + (e.min ? ' на ' + e.min + ' мин' : '');
+      case 'sim': return 'Сохранена симуляция «' + esc(e.name) + '»' + (e.score !== null && e.score !== undefined ? ': ' + e.score + ' из ' + e.max : '');
+      default: return esc(e.k);
+    }
+  }
+  function answerHtml(qid, k) {
+    var q = qById[qid]; if (!q) return '';
+    var ok = k === q.a;
+    return '<li class="' + (ok ? 'ans-ok' : 'ans-bad') + '"><div>' + inline(q.q) + '</div><div class="small">' + (ok ? '✓ ' + inline(q.o[q.a]) : '✗ ответ: ' + inline(q.o[k] === undefined ? '—' : q.o[k]) + '<br>правильно: ' + inline(q.o[q.a])) + '</div></li>';
+  }
+  function studentDetailHtml(row) {
+    var d = row.data || {}, done = d.done || {}, quiz = d.quiz || {}, ex = d.ex || {}, sims = d.sims || [], notes = d.notes || {}, a = d.act || {}, live = d.simcur, s = stuStats(row), hist = (d.qhist || []).slice().reverse();
+    var h = '<p class="lead">' + (isOnline(row) ? '<span class="on-badge">на сайте</span> сейчас открыто: ' + pageLink(a.cur && a.cur.p) : 'Последняя активность: ' + ago(lastActive(row)) + (a.last ? ' (' + fmtDate(a.last) + ')' : '')) + '</p>';
     if (live) {
       var rem = live.status === 'running' ? live.endAt - Date.now() : live.remaining;
       h += '<section class="block live"><h2 class="blk">Сейчас идёт симуляция</h2><p><b>' + esc(live.title || 'Без названия') + '</b> · ' + (live.status === 'running' ? 'идёт, осталось ' + fmtDur(rem) : live.status === 'paused' ? 'на паузе, осталось ' + fmtDur(rem) : 'время вышло, ждёт оценки') + ' · заметок: ' + (live.notes || []).length + '</p>' + ((live.notes || []).length ? '<ul class="notes">' + live.notes.map(function (n) { return noteHtml(n, false); }).join('') + '</ul>' : '') + '</section>';
     }
-    h += '<div class="facts"><div class="fact"><b>' + Math.round(cnt / PARTS.length * 100) + '%</b><span>изучено (' + cnt + ' из ' + PARTS.length + ')</span></div><div class="fact"><b>' + Object.keys(quiz).filter(function (k) { return !!byId[k]; }).length + '</b><span>тестов пройдено</span></div><div class="fact"><b>' + Object.keys(d.ex || {}).filter(function (k) { return exById[k] && d.ex[k].ok; }).length + '/' + EX.length + '</b><span>упражнений</span></div><div class="fact"><b>' + sims.length + '</b><span>симуляций</span></div><div class="fact"><b>' + ((d.settings && d.settings.exam) ? esc(d.settings.exam) : '—') + '</b><span>дата чемпионата</span></div></div>';
-    h += '<h2 class="sec">Темы</h2><div class="tablewrap"><table class="plain"><thead><tr><th>Тема</th><th>Изучена</th><th>Тест</th><th>Упражнения</th><th>Заметка</th></tr></thead><tbody>' + PARTS.map(function (p) { var q = quiz[p.id], ex = d.ex || {}, el = EX.filter(function (e) { return e.part === p.id; }), ed = el.filter(function (e) { return ex[e.id] && ex[e.id].ok; }).length; return '<tr><td>' + esc(p.title) + '</td><td>' + (done[p.id] ? '✓' : '—') + '</td><td>' + (q ? q.best + '% (' + q.attempts + ')' : '—') + '</td><td>' + (el.length ? ed + '/' + el.length : '—') + '</td><td>' + (notes[p.id] ? esc(notes[p.id]).slice(0, 160) : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
-    h += '<h2 class="sec">Симуляции</h2>' + historyHtml(sims, true);
+    h += '<div class="facts small"><div class="fact"><b>' + Math.round(s.lessons / PARTS.length * 100) + '%</b><span>уроков изучено (' + s.lessons + ' из ' + PARTS.length + ')</span></div><div class="fact"><b>' + (s.avg === null ? '—' : s.avg + '%') + '</b><span>средний лучший результат тестов</span></div><div class="fact"><b>' + s.tests + '</b><span>тем с пройденным тестом, попыток всего: ' + s.attempts + '</span></div><div class="fact"><b>' + s.ex + '/' + EX.length + '</b><span>упражнений решено</span></div><div class="fact"><b>' + minutes(s.week) + '</b><span>на сайте за 7 дней, всего ' + minutes(s.total) + '</span></div><div class="fact"><b>' + ((d.settings && d.settings.exam) ? esc(d.settings.exam) : '—') + '</b><span>дата чемпионата</span></div></div>';
+    h += daysChart(a.days || {});
+    // попытки тестов
+    h += '<details class="block stu-sec" open><summary><h2 class="blk">Попытки тестов</h2></summary>';
+    if (!hist.length) h += '<p class="muted">Подробная история появится после первого теста, пройденного на новой версии сайта.' + (Object.keys(quiz).length ? ' Итоги старых попыток есть в таблице уроков.' : '') + '</p>';
+    else {
+      h += '<div class="attempts">';
+      hist.slice(0, 60).forEach(function (r) {
+        var wrong = (r.a || []).filter(function (x) { var q = qById[x[0]]; return q && x[1] !== q.a; });
+        h += '<details class="attempt"><summary><span class="at-date">' + fmtDate(r.at) + '</span><span class="at-name">' + esc(quizName(r)) + '</span><span class="at-score ' + (r.pc >= 70 ? 'good' : 'weak') + '">' + r.s + '/' + r.n + ' · ' + r.pc + '%</span><span class="muted small">' + (r.sec ? minutes(r.sec * 1000) : '') + (wrong.length ? ' · ошибок: ' + wrong.length : '') + '</span></summary><ol class="answers">' + (r.a || []).map(function (x) { return answerHtml(x[0], x[1]); }).join('') + '</ol></details>';
+      });
+      h += '</div>';
+    }
+    h += '</details>';
+    // журнал
+    var log = (a.log || []).slice().reverse();
+    h += '<details class="block stu-sec" open><summary><h2 class="blk">Журнал действий</h2></summary>' + (log.length ? '<ul class="feed">' + log.slice(0, 150).map(function (e) { return '<li><span class="feed-t">' + fmtDate(e.t) + '</span><span>' + eventText(e, d) + '</span></li>'; }).join('') + '</ul>' + (log.length > 150 ? '<p class="muted small">Показаны последние 150 из ' + log.length + '.</p>' : '') : '<p class="muted">Журнал появится, когда студент зайдёт на обновлённую версию сайта.</p>') + '</details>';
+    // трудные вопросы
+    var wrongNow = (d.wrong || []).filter(function (id) { return qById[id]; });
+    h += '<details class="block stu-sec"><summary><h2 class="blk">Вопросы, на которые пока нет верного ответа (' + wrongNow.length + ')</h2></summary>' + (wrongNow.length ? '<ol class="answers">' + wrongNow.map(function (id) { var q = qById[id]; return '<li class="ans-bad"><div>' + inline(q.q) + '</div><div class="small">правильно: ' + inline(q.o[q.a]) + ' · <a href="#' + q.part + '">' + esc(pageName(q.part)) + '</a></div></li>'; }).join('') + '</ol>' : '<p class="muted">Таких вопросов нет.</p>') + '</details>';
+    // уроки
+    h += '<details class="block stu-sec" open><summary><h2 class="blk">Прогресс по урокам</h2></summary><div class="tablewrap"><table class="plain stu-table"><thead><tr><th>Урок</th><th>Изучен</th><th>Время</th><th>Тест: лучший / последний</th><th>Попыток</th><th>Упражнения</th><th>Заметка</th></tr></thead><tbody>';
+    var curStage = -1;
+    PARTS.forEach(function (p) {
+      if (p.stage !== curStage) { curStage = p.stage; var st = STAGES.filter(function (x) { return x.n === p.stage; })[0]; h += '<tr class="stage-row"><td colspan="7">Этап ' + p.stage + (st ? ' · ' + esc(st.title) : '') + '</td></tr>'; }
+      var q = quiz[p.id], el = EX.filter(function (e) { return e.part === p.id; }), ed = el.filter(function (e) { return ex[e.id] && ex[e.id].ok; }).length, t = (a.time || {})[p.id] || 0;
+      h += '<tr><td><a href="#' + p.id + '">' + p.num + ' ' + esc(p.title) + '</a></td><td>' + (done[p.id] ? '✓' : '—') + '</td><td>' + (t ? minutes(t) : '—') + '</td><td>' + (q ? '<span class="' + (q.best >= 70 ? 'good' : 'weak') + '">' + q.best + '%</span> / ' + (q.last === undefined ? '—' : q.last + '%') : '—') + '</td><td>' + (q ? q.attempts : '—') + '</td><td>' + (el.length ? ed + '/' + el.length : '—') + '</td><td class="small">' + (notes[p.id] ? esc(notes[p.id]).slice(0, 200) : '') + '</td></tr>';
+    });
+    h += '</tbody></table></div></details>';
+    h += '<details class="block stu-sec"><summary><h2 class="blk">Симуляции (' + sims.length + ')</h2></summary>' + historyHtml(sims, true) + '</details>';
     return h;
   }
-  function renderStudent() {
-    var head = '<div class="col"><div class="crumb">Наставник</div><h1 class="h1s">Данные студента</h1>';
-    if (!online()) { main.innerHTML = head + '<p class="lead">Онлайн-режим не настроен, поэтому данные студента недоступны.</p></div>'; return; }
-    main.innerHTML = head + '<div id="stuBody"><p class="muted">Загружаю…</p></div><div class="row"><button class="cta" type="button" id="stuRefresh">Обновить сейчас</button></div></div>';
-    function load() {
-      listStudents().then(function (rows) {
-        var el = $('stuBody'); if (!el) return;
-        var open = {}; el.querySelectorAll('details.simcard[open]').forEach(function (d) { open[d.querySelector('.sc-title').textContent] = 1; });
-        el.innerHTML = rows.length ? rows.map(studentHtml).join('') : '<p class="lead">Студент ещё ни разу не входил или не сохранил данные.</p>';
-        el.querySelectorAll('details.simcard').forEach(function (d) { if (open[d.querySelector('.sc-title').textContent]) d.open = true; });
-      }, function (e) { var el = $('stuBody'); if (el) el.innerHTML = '<p class="lead">Не удалось загрузить данные: ' + esc(e.message) + '</p>'; });
+  function addStudentHelp() {
+    return '<details class="block stu-sec"><summary><h2 class="blk">Как добавить студента</h2></summary><ol><li>Supabase → Authentication → Users → Add user → Create new user.</li><li>Почта: <code>логин@flutter-prep.app</code> (например, <code>ivanov@flutter-prep.app</code>), пароль от 6 символов, отметьте «Auto Confirm User».</li><li>Передайте студенту логин (часть до @) и пароль. Пересобирать сайт не нужно: студент появится здесь после первого входа.</li><li>Имя, которое видно здесь, студент указывает сам в «Профиль и данные».</li></ol></details>';
+  }
+  function renderStudent(one) {
+    var title = one ? 'Студент' : 'Студенты';
+    var head = '<div class="col wide"><div class="crumb">Наставник' + (one ? ' · <a href="#student">Все студенты</a>' : '') + '</div><h1 class="h1s" id="stuTitle">' + title + '</h1>';
+    if (!online()) { main.innerHTML = head + '<p class="lead">Онлайн-режим не настроен, поэтому данные студентов недоступны.</p></div>'; return; }
+    main.innerHTML = head + '<div id="stuBody"><p class="muted">Загружаю…</p></div><div class="row"><button class="cta" type="button" id="stuRefresh">Обновить сейчас</button><span class="muted small" id="stuUpd"></span></div>' + (one ? '' : addStudentHelp()) + '</div>';
+    var hash = location.hash;
+    function draw(rows) {
+      var el = $('stuBody'); if (!el) return;
+      var open = {}; el.querySelectorAll('details[open]').forEach(function (x, i) { var s = x.querySelector('summary'); open[s ? s.textContent : i] = 1; });
+      var closed = {}; el.querySelectorAll('details.stu-sec:not([open])').forEach(function (x) { closed[x.querySelector('summary').textContent] = 1; });
+      if (one) {
+        var row = rows.filter(function (r) { return r.username === one; })[0];
+        if (!row) { el.innerHTML = '<p class="lead">Студент «' + esc(one) + '» не найден. <a href="#student">Ко всем студентам</a></p>'; return; }
+        $('stuTitle').textContent = displayName(row.username, row.data) + ' (' + row.username + ')';
+        el.innerHTML = studentDetailHtml(row);
+      } else el.innerHTML = overviewHtml(rows);
+      el.querySelectorAll('details').forEach(function (x) { var s = x.querySelector('summary'), k = s ? s.textContent : ''; if (open[k]) x.open = true; if (x.classList.contains('stu-sec') && closed[k]) x.open = false; });
+      var u = $('stuUpd'); if (u) u.textContent = 'Обновлено в ' + fmtDate(Date.now()).slice(11) + ', страница обновляется сама каждые 15 секунд';
     }
+    function load() {
+      listStudents().then(function (rows) { stuCache = rows; draw(rows); }, function (e) { var el = $('stuBody'); if (el) el.innerHTML = '<p class="lead">Не удалось загрузить данные: ' + esc(e.message) + '</p>'; });
+    }
+    if (stuCache) draw(stuCache);
     load(); $('stuRefresh').addEventListener('click', load);
-    clearInterval(studentTimer); studentTimer = setInterval(function () { if (location.hash === '#student') load(); else clearInterval(studentTimer); }, 15000);
+    clearInterval(studentTimer); studentTimer = setInterval(function () { if (location.hash === hash) load(); else clearInterval(studentTimer); }, 15000);
   }
 
   /* =============== поиск =============== */
@@ -884,9 +1062,11 @@
     else if (id === 'simulation') renderSim();
     else if (id === 'profile') renderProfile();
     else if (id === 'student' && role() === 'mentor') renderStudent();
+    else if (id.indexOf('stu-') === 0 && role() === 'mentor') { renderStudent(id.slice(4)); cur = 'student'; }
     else if (byId[id]) renderPart(byId[id], sec);
     else { cur = 'home'; renderHome(); }
     renderNav(cur);
+    if (actPage !== cur) { actPage = cur; logEvent('open', { p: cur }); }
     if (sec && byId[id]) openSection(sec); else window.scrollTo({ top: 0 });
   }
   window.addEventListener('hashchange', function () { searchEl.value = ''; route(); });
@@ -899,7 +1079,7 @@
       var old = lsGet('fp_done');
       if (old && role() === 'student' && !lsGet(uk('done'))) { lsSet(uk('done'), old); lsDel('fp_done'); }
     } catch (e) { /* ничего */ }
-    var go = function () { route(); ensureTicker(); };
+    var go = function () { route(); ensureTicker(); startActivity(); };
     if (online() && auth) {
       main.innerHTML = '<div class="col"><p class="muted">Загружаю данные из облака…</p></div>';
       var timeout = new Promise(function (res) { setTimeout(res, 8000); });
@@ -913,7 +1093,7 @@
   var savedAuth = null;
   if (online()) { try { savedAuth = JSON.parse(lsGet('fp_auth') || 'null'); } catch (e) { savedAuth = null; } }
   if (online()) {
-    if (savedAuth && USERS[savedAuth.username]) { auth = savedAuth; startApp(savedAuth.username); } else showLogin();
+    if (savedAuth && savedAuth.username) { auth = savedAuth; startApp(savedAuth.username); } else showLogin();
   } else {
     var saved = lsGet('fp_session');
     if (saved && USERS[saved]) startApp(saved); else showLogin();

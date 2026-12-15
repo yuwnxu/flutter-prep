@@ -9,12 +9,14 @@ def esc(value):
 
 def inline(value):
     s = str(value)
-    pattern = r"\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((#[A-Za-z0-9-]+|https://[^\s)]+)\)"
+    pattern = r"\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((#[A-Za-z0-9-/]+|https://[^\s)]+)\)|\*\*([^*\n]+)\*\*"
     out, start = [], 0
     for m in re.finditer(pattern, s):
         out.append(esc(s[start:m.start()]))
         if m.group(1) is not None:
             out.append("<code>" + esc(m.group(1)) + "</code>")
+        elif m.group(4) is not None:
+            out.append("<strong>" + esc(m.group(4)) + "</strong>")
         else:
             out.append('<a href="' + esc(m.group(3)) + '">' + esc(m.group(2)) + "</a>")
         start = m.end()
@@ -25,19 +27,40 @@ def plain(block):
     if isinstance(block, str):
         return block
     if "code" in block:
-        return block["code"]
+        return block["code"] + " " + " ".join(b for _, b in block.get("explain", []))
     if "table" in block:
         t = block["table"]
         return " ".join(t["headers"] + [c for row in t["rows"] for c in row])
     if "checks" in block:
         return " ".join(block["checks"])
+    for key in CALLOUTS:
+        if key in block:
+            return block[key]
+    if "list" in block or "steps" in block:
+        return " ".join(block.get("list") or block.get("steps"))
     raise ValueError(block)
+
+# Выноски: теория, пример из жизни, совет, предупреждение
+CALLOUTS = ("idea", "example", "tip", "warn")
 
 def render(block):
     if isinstance(block, str):
         return "<p>" + inline(block) + "</p>"
     if "code" in block:
-        return '<pre class="' + esc(block.get("lang", "text")) + '"><code>' + esc(block["code"].rstrip()) + "</code></pre>"
+        attrs = ' data-file="' + esc(block["file"]) + '"' if block.get("file") else ""
+        out = '<pre class="' + esc(block.get("lang", "text")) + '"' + attrs + '><code>' + esc(block["code"].rstrip()) + "</code></pre>"
+        if block.get("explain"):
+            # разбор кода: фрагмент слева, объяснение простыми словами справа
+            out += '<dl class="explain">' + "".join("<dt><code>" + esc(a) + "</code></dt><dd>" + inline(b) + "</dd>" for a, b in block["explain"]) + "</dl>"
+        return out
+    for key in CALLOUTS:
+        if key in block:
+            title = '<p class="co-title">' + inline(block["title"]) + "</p>" if block.get("title") else ""
+            return '<div class="' + key + '">' + title + "".join("<p>" + inline(x) + "</p>" for x in str(block[key]).split("\n\n")) + "</div>"
+    if "list" in block:
+        return "<ul>" + "".join("<li>" + inline(x) + "</li>" for x in block["list"]) + "</ul>"
+    if "steps" in block:
+        return "<ol>" + "".join("<li>" + inline(x) + "</li>" for x in block["steps"]) + "</ol>"
     if "table" in block:
         t = block["table"]
         return "<table><thead><tr>" + "".join("<th>" + inline(c) + "</th>" for c in t["headers"]) + "</tr></thead><tbody>" + "".join("<tr>" + "".join("<td>" + inline(c) + "</td>" for c in row) + "</tr>" for row in t["rows"]) + "</tbody></table>"
