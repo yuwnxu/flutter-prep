@@ -20,9 +20,9 @@
     },
     {
       "n": 3,
-      "title": "Спринт 2 — сетевой слой с нуля",
-      "goal": "HTTP, JSON, Future, DTO, клиент, все 11 запросов, ошибки, чистая архитектура, тесты.",
-      "practice": "Собрать библиотеку пошагово и написать каждый метод и тест самостоятельно."
+      "title": "Спринт 2 — от настоящих HTTP-запросов до библиотеки",
+      "goal": "Сначала простые реальные GET/POST и DTO, затем токен, локальный Combat API, общий клиент, все 11 запросов и Clean Architecture. Моки только при тестировании.",
+      "practice": "Каждый урок — запустить небольшой код, изменить его и проверить результат; собрать и проверить 11 методов на локальном сервере, затем написать тесты."
     },
     {
       "n": 4,
@@ -66,17 +66,27 @@
     ],
     [
       "network-intro",
-      "lib-http",
+      "network-first",
       "dart-async",
       "network-json",
-      "network-first",
+      "network-dto",
+      "network-list",
+      "network-post",
+      "network-update",
+      "network-failures",
+      "network-token",
+      "lib-http",
+      "network-live-combat",
       "network-package",
+      "network-combat-dto",
+      "network-simple-client",
       "network-types",
       "network-errors",
       "network-client",
       "network-auth",
       "network-profile",
       "network-games",
+      "network-live-check",
       "architecture",
       "lib-testing",
       "network-tests"

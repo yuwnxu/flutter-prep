@@ -65,4 +65,5 @@ page = tpl.replace("/*STYLE*/", (root / "src/style.css").read_text(encoding="utf
           .replace("/*DATA*/", blob).replace("/*APP*/", (root / "src/app.js").read_text(encoding="utf-8"))
 (root / "dist").mkdir(exist_ok=True)
 (root / "dist/index.html").write_text(page, encoding="utf-8")
+(root / "dist/combat_training_server.dart").write_bytes((root / "training/combat_training_server.dart").read_bytes())
 print("parts", len(parts), "size KB", len(page.encode()) // 1024, "hours", sum(p["hours"] for p in parts))

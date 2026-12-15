@@ -234,14 +234,14 @@
   function renderHome() {
     var done = doneMap(), sims = ud('sims', []), qs = quizStats(), dl = daysLeft();
     var next = PARTS.filter(function (p) { return !done[p.id]; })[0];
-    var h = '<div class="hero"><div class="hero-in"><div><h1>Flutter к «Профессионалам»</h1><p>Подготовка к чемпионату: подробный курс сетевого слоя с нуля, чистая архитектура, все 11 запросов и тесты. Dart и Flutter — краткие памятки.</p></div>' + ring(percent()) + '</div></div><div class="col">';
+    var h = '<div class="hero"><div class="hero-in"><div><h1>Flutter к «Профессионалам»</h1><p>Начни с настоящего GET-запроса, затем JSON, DTO, токен, 11 операций Combat, чистая архитектура и тесты. Моки — только при тестировании. Dart и Flutter — краткие памятки.</p></div>' + ring(percent()) + '</div></div><div class="col">';
     h += '<div class="facts">' +
       '<div class="fact"><b>' + PARTS.filter(function (p) { return done[p.id]; }).length + '/' + PARTS.length + '</b><span>тем изучено</span></div>' +
       '<div class="fact"><b>' + (qs.parts ? qs.avg + '%' : '—') + '</b><span>средний результат тестов</span></div>' +
       '<div class="fact"><b>' + EX.filter(function (e) { return exDone(e.id); }).length + '/' + EX.length + '</b><span><a href="#practice">упражнений выполнено</a></span></div>' +
       '<div class="fact"><b>' + sims.length + '</b><span>симуляций пройдено</span></div>' +
       '<div class="fact"><b>' + (dl === null ? '—' : dl >= 0 ? dl : 0) + '</b><span>' + (dl === null ? '<a href="#profile">задайте дату чемпионата</a>' : 'дней до чемпионата') + '</span></div></div>';
-    h += '<div class="row">' + (next ? '<a class="cta green" href="#' + next.id + '">Продолжить: ' + esc(next.title) + '</a>' : '<a class="cta green" href="#simulation">Все темы пройдены. К симуляции</a>') + '<a class="cta" href="#network-intro">Начать сетевой курс</a><a class="cta" href="#simulation">Симуляция</a></div>';
+    h += '<div class="row">' + (next ? '<a class="cta green" href="#' + next.id + '">Продолжить: ' + esc(next.title) + '</a>' : '<a class="cta green" href="#simulation">Все темы пройдены. К симуляции</a>') + '<a class="cta" href="#network-first">Первый реальный GET</a><a class="cta" href="#simulation">Симуляция</a></div>';
     h += '<h2 class="sec">План по этапам</h2><div class="road">';
     STAGES.forEach(function (st) {
       var items = PARTS.filter(function (p) { return p.stage === st.n; });

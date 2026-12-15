@@ -1,312 +1,523 @@
 [
   {
-    "id": "network-json",
+    "id": "network-post",
     "stage": 3,
-    "title": "04. JSON и DTO: от строки до объекта Dart",
-    "lead": "Разбираем Map, List, jsonDecode, jsonEncode, as, nullable и factory fromJson на реальных примерах из учебного проекта.",
-    "hours": 3,
+    "title": "07. POST: отправляем данные на сервер",
+    "lead": "До сих пор мы получали данные. Теперь отправим JSON в теле запроса и прочитаем ответ.",
+    "hours": 1,
     "sections": [
       [
-        "JSON — текст, Map — объект",
-        "JSON — текстовый формат обмена данными. Объект обозначается фигурными скобками, массив — квадратными. Ключи и строки в JSON в двойных кавычках; JSON допускает числа, true, false и null. Dart-словарь выглядит похоже, но это уже объект в памяти, а не JSON-строка. В HTTP передаются байты. `utf8.decode(response.bodyBytes)` превращает байты в String (если ответ UTF-8 по контракту); `jsonDecode` превращает String в Map, List или другое JSON-значение. `jsonEncode` выполняет обратное преобразование.",
-        {
-          "code": "{\"id\":\"123\",\"name\":\"Анна\",\"email\":\"anna@example.com\"}",
-          "lang": "json"
-        },
-        {
-          "code": "import 'dart:convert';\nvoid main() {\n  final raw = '{\"id\":\"123\",\"name\":\"Анна\",\"email\":\"anna@example.com\"}';\n  final json = jsonDecode(raw) as Map<String, dynamic>;\n  print(json['name']); // Анна\n  print(jsonEncode({'id': '123', 'name': 'Анна'}));\n}",
-          "lang": "dart"
-        },
-        "`raw` — String. `jsonDecode(raw)` возвращает динамическое значение, мы проверяем/уточняем тип с `as Map<String, dynamic>`. `json['name']` обращается к ключу. Если сервер вернул массив, приведение к Map ошибочно. `as String` — проверка типа, не преобразование: число 123 не станет строкой автоматически. `toString()` нельзя использовать для маскировки ошибок схемы: null превратится в 'null'. Для настоящего API принимай типы, указанные в спецификации."
+        "Чем POST отличается от GET",
+        "GET получает ресурс, POST обычно создаёт ресурс или запускает действие. Адрес может быть одинаковым: GET /posts возвращает список, POST /posts принимает новый пост. Серверу нужны данные, поэтому добавляем body. В учебном JSONPlaceholder POST вернёт ответ как при создании, но запись на самом деле не сохраняется. Это реальный HTTP-запрос, не локальная подмена."
       ],
       [
-        "Зачем нужны модели",
-        "Без DTO каждое обращение выглядело бы как `json['name']` и легко ошибиться в ключе. DTO (Data Transfer Object) отражает контракт сервера. После преобразования в `UserDto` можно использовать `user.name`, компилятор проверяет типы. В Domain будут отдельные сущности (Entity), соответствующие бизнес-логике, а не формату сети. Пока пишем только DTO.",
+        "Первый POST — запусти отдельно",
         {
-          "code": "class UserDto {\n  final String id;\n  final String name;\n  final String email;\n\n  const UserDto(this.id, this.name, this.email);\n\n  factory UserDto.fromJson(Map<String, dynamic> json) {\n    return UserDto(\n      json['id'] as String,\n      json['name'] as String,\n      json['email'] as String,\n    );\n  }\n}",
+          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\n\nFuture<void> main() async {\n  final uri = Uri.parse('https://jsonplaceholder.typicode.com/posts');\n  final data = {'title': 'My game', 'body': 'Training', 'userId': 1};\n  final response = await http.post(\n    uri,\n    headers: {'Content-Type': 'application/json; charset=utf-8'},\n    body: jsonEncode(data),\n  );\n  print(response.statusCode);\n  print(response.body);\n}",
           "lang": "dart"
         },
-        "Поля `final` задаются при создании. Обычный конструктор принимает три готовые строки и сохраняет их. `factory UserDto.fromJson` — именованный фабричный конструктор: принимает один словарь, читает значения по ключам, вызывает обычный `UserDto(...)`, возвращает объект. Название fromJson — соглашение, а не встроенная функция Dart. Для nullable-поля, например `String? avatarUrl`, допускай `json['avatarUrl'] as String?` только если контракт разрешает null. Если сервер отдаёт id как int, объяви int или явно преобразуй согласованным способом."
+        "Ожидается статус 201 и JSON с отправленными title, body, userId и новым id (обычно 101). data — Map, jsonEncode превращает Map в текст JSON для отправки. headers содержит Content-Type: сообщаем серверу, что тело — JSON, а не произвольный текст. response.body — то, что вернул сервер. Это не просто наш исходный Map; сервер добавил id."
       ],
       [
-        "Вложенный объект и список",
-        "При входе ответ содержит `token` и `user`. `user` — вложенный JSON-объект. Сначала разбираем внешний Map, затем передаём внутренний в UserDto.fromJson. При списке игр корень — List, каждый элемент — Map. `map` преобразует элементы; `toList` материализует результат. Время в учебной игре — ISO 8601, `DateTime.parse` переводит строку в DateTime.",
-        {
-          "code": "{\"token\":\"test-token\",\"user\":{\"id\":\"123\",\"name\":\"Анна\",\"email\":\"anna@example.com\"}}",
-          "lang": "json"
-        },
-        {
-          "code": "final rawList = jsonDecode('[{\"id\":\"123\",\"name\":\"Anna\",\"email\":\"a@example.com\"}]') as List;\nfinal users = rawList.map((item) {\n  return UserDto.fromJson(item as Map<String, dynamic>);\n}).toList();\nprint(users.first.name);",
-          "lang": "dart"
-        },
-        "Для отправки тела не обязательно делать DTO для каждого запроса, если это небольшой Map: `jsonEncode({'name': name, 'email': email})`. Если контракт сложный, делай request DTO с `toJson()`, который возвращает Map<String, dynamic>. Отправляемый JSON и получаемый JSON могут иметь разные поля; например, пароль нужен для входа, но не входит в UserDto."
+        "Не путай два преобразования",
+        "jsonEncode: Dart Map → JSON String (перед отправкой). jsonDecode: JSON String → Map/List (после получения). GET обычно не передаёт body; POST и PUT могут требовать тело. Accept сообщает, какой формат ответа ожидаем, Content-Type — какой формат отправляем. Не нужно добавлять произвольные поля или заголовки без контракта."
       ],
       [
-        "Все модели учебной библиотеки: lib/src/models.dart",
-        "Сохрани файл после того, как разберёшь UserDto. AuthResultDto содержит токен и пользователя; GameDto содержит id, title, category и startAt; StatsDto содержит четыре целых счётчика. Сервер чемпионата может отдавать другие поля: добавляй только те, которые есть в спецификации, например opponentId или avatarUrl, если они действительно предусмотрены.",
-        {
-          "code": "// Модель пользователя, полученного от сервера.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass UserDto {\n  final String id;\n  final String name;\n  final String email;\n\n  const UserDto(this.id, this.name, this.email);\n\n  /// Создаёт пользователя из JSON [json].\n  factory UserDto.fromJson(Map<String, dynamic> json) {\n    return UserDto(json['id'] as String, json['name'] as String,\n        json['email'] as String);\n  }\n}\n\n// Ответ авторизации или регистрации.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass AuthResultDto {\n  final String token;\n  final UserDto user;\n\n  const AuthResultDto(this.token, this.user);\n\n  /// Создаёт результат авторизации из JSON [json].\n  factory AuthResultDto.fromJson(Map<String, dynamic> json) {\n    return AuthResultDto(json['token'] as String,\n        UserDto.fromJson(json['user'] as Map<String, dynamic>));\n  }\n}\n\n// Модель игры.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass GameDto {\n  final String id;\n  final String title;\n  final String category;\n  final DateTime startAt;\n\n  const GameDto(this.id, this.title, this.category, this.startAt);\n\n  /// Создаёт игру из JSON [json].\n  factory GameDto.fromJson(Map<String, dynamic> json) {\n    return GameDto(json['id'] as String, json['title'] as String,\n        json['category'] as String, DateTime.parse(json['startAt'] as String));\n  }\n}\n\n// Модель статистики игрока.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass StatsDto {\n  final int earnings;\n  final int imageWins;\n  final int circleWins;\n  final int scheduledGames;\n\n  const StatsDto(this.earnings, this.imageWins, this.circleWins, this.scheduledGames);\n\n  /// Создаёт статистику из JSON [json].\n  factory StatsDto.fromJson(Map<String, dynamic> json) {\n    return StatsDto(json['earnings'] as int, json['imageWins'] as int,\n        json['circleWins'] as int, json['scheduledGames'] as int);\n  }\n}\n",
-          "lang": "dart"
-        },
-        "Здесь `AuthResultDto.fromJson` вызывает `UserDto.fromJson` для вложенного Map. `GameDto.fromJson` парсит дату; StatsDto проверяет int. Не используй `as int` для поля, которое может быть double, если это допускает API. Неверный формат будет перехвачен общим клиентом в следующих уроках."
-      ],
-      [
-        "Практика без подсказки",
-        "Создай модель `ResultDto` для учебного ответа `{\"score\":100,\"seconds\":25}`. Напиши конструктор и fromJson. Проверь вручную ResultDto.fromJson с правильными данными; затем передай строку '100' вместо числа, объясни исключение. Напиши `toJson` для объекта, который отправляет score и seconds. В конце создай List<ResultDto> из массива и проверь два элемента."
+        "Самостоятельно",
+        "Поменяй title и body, запусти. Затем декодируй response.body и выведи только id. Вынеси запрос в функцию `Future<int> createPost(String title, String body, int userId)` и верни ID из JSON. В Combat похожий POST будет при регистрации, авторизации, создании игры, подключении и сохранении результата. Поля будут другими."
       ]
     ],
     "questions": [
       [
-        "Что возвращает jsonEncode?",
+        "Зачем jsonEncode перед POST?",
         [
-          "Map",
-          "String JSON",
-          "HTTP-запрос"
-        ],
-        1,
-        "jsonEncode сериализует объект Dart в текст JSON."
-      ],
-      [
-        "JSON вернул id: 123, модель ждёт String; что делает as String?",
-        [
-          "Преобразует 123 в '123'",
-          "Проверяет тип и может выбросить ошибку",
-          "Всегда возвращает null"
-        ],
-        1,
-        "as — приведение типа, не конвертация."
-      ],
-      [
-        "Почему для массива нужен List?",
-        [
-          "Потому что квадратные скобки в JSON — массив",
-          "Потому что GET всегда возвращает List",
-          "Потому что Map не поддерживает строки"
+          "Преобразовать Map в JSON-строку",
+          "Прочитать имя из ответа",
+          "Добавить токен"
         ],
         0,
-        "Корень ответа определяется контрактом."
+        "HTTP-тело отправляем в формате JSON."
       ],
       [
-        "Где хранить поля, присланные сервером?",
+        "Что означает 201?",
         [
-          "В виджете Text",
-          "В DTO сетевой библиотеки",
-          "В глобальном dynamic"
+          "Ресурс создан согласно ответу",
+          "Нет соединения",
+          "Ошибка JSON"
         ],
-        1,
-        "DTO обеспечивает типизированный контракт."
+        0,
+        "Статус Created; учебный сервис симулирует сохранение."
       ],
       [
-        "Что делает factory fromJson?",
+        "Что описывает Content-Type?",
         [
-          "Автоматически отправляет HTTP",
-          "Создаёт объект из разобранного словаря",
-          "Всегда возвращает Map"
+          "Формат тела запроса",
+          "Имя пользователя",
+          "HTTP-статус"
         ],
-        1,
-        "Это пользовательский именованный конструктор."
+        0,
+        "Для JSON указываем application/json."
       ]
     ],
     "practice": [
       {
         "t": "fill",
-        "title": "Допиши конструктор из JSON",
-        "code": "factory UserDto.fromJson(Map<String, dynamic> json) {\n  return UserDto(json['id'] as [[1]], json['name'] as String, json['email'] as String);\n}",
+        "title": "Допиши POST",
+        "code": "final response = await http.[[1]](uri,\n  headers: {'Content-Type': 'application/json; charset=utf-8'},\n  body: [[2]](data),\n);",
         "answers": [
           [
-            "String"
-          ]
-        ],
-        "why": "По учебному контракту id — строка.",
-        "hint": "Вернись к разобранному примеру."
-      },
-      {
-        "t": "fill",
-        "title": "Декодируй ответ",
-        "code": "final text = utf8.decode(response.[[1]]);\nfinal data = [[2]](text);",
-        "answers": [
-          [
-            "bodyBytes"
+            "post"
           ],
-          [
-            "jsonDecode"
-          ]
-        ],
-        "why": "Байты → строка → структура Dart.",
-        "hint": "Вернись к разобранному примеру."
-      },
-      {
-        "t": "write",
-        "title": "Напиши ResultDto",
-        "prompt": "Модель имеет два int-поля score и seconds. Напиши класс, конструктор и factory fromJson.",
-        "starter": "class ResultDto {\n  // Твой код\n}",
-        "checks": [
-          {
-            "label": "Поля score и seconds",
-            "re": "int\\s+score[\\s\\S]*int\\s+seconds"
-          },
-          {
-            "label": "Фабричный конструктор",
-            "re": "factory\\s+ResultDto\\.fromJson"
-          },
-          {
-            "label": "Чтение обоих ключей",
-            "re": "\\[['\"]score['\"]\\][\\s\\S]*\\[['\"]seconds['\"]\\]"
-          }
-        ],
-        "solution": "class ResultDto {\n  final int score;\n  final int seconds;\n  const ResultDto(this.score, this.seconds);\n  factory ResultDto.fromJson(Map<String, dynamic> json) {\n    return ResultDto(json['score'] as int, json['seconds'] as int);\n  }\n}",
-        "hints": [
-          "Сначала объяви final int-поля.",
-          "factory получает Map и возвращает ResultDto."
-        ],
-        "why": "Проверка сайта ищет структуру кода, реальную компиляцию проверь в Dart."
-      }
-    ]
-  },
-  {
-    "id": "network-first",
-    "stage": 3,
-    "title": "05. Первый GET и POST с package:http",
-    "lead": "От нуля до рабочего запроса в терминале. Сначала без сложной архитектуры, чтобы увидеть каждый шаг.",
-    "hours": 2,
-    "sections": [
-      [
-        "Подготовка тренировочного проекта",
-        "Создай временный Dart-пакет, если его ещё нет. Команды запускай из терминала. Временно будем работать в bin/demo.dart — создай папку bin и файл. Достаточно SDK, который уже входит во Flutter. Если `dart` не находится, проверь PATH к Flutter SDK. `http` устанавливается в dependencies, `test` — dev_dependencies. Для репетиции используем MockClient, поэтому интернет после установки пакетов не требуется.",
-        {
-          "code": "dart create -t package network_sandbox\ncd network_sandbox\ndart pub add http\ndart pub add logger",
-          "lang": "bash"
-        }
-      ],
-      [
-        "Первый запрос GET целиком",
-        "Скопируй этот пример в bin/demo.dart, затем `dart run bin/demo.dart`. MockClient имитирует HTTP-сервер: callback получает сформированный запрос и возвращает заранее заданный ответ. Это не вызов реального сайта. Позже этот же механизм применим в тестах.",
-        {
-          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\nimport 'package:http/testing.dart';\n\nFuture<void> main() async {\n  final client = MockClient((request) async {\n    print('Сервер получил: ${request.method} ${request.url.path}');\n    final json = {'id': '123', 'name': 'Анна', 'email': 'anna@example.com'};\n    return http.Response.bytes(utf8.encode(jsonEncode(json)), 200);\n  });\n  final uri = Uri.parse('https://test.example/users/123');\n  final response = await client.get(uri, headers: {'Accept': 'application/json'});\n  print(response.statusCode);\n  final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;\n  print(data['name']);\n  client.close();\n}",
-          "lang": "dart"
-        },
-        "Импорты: dart:convert содержит UTF-8 и JSON; `as http` задаёт префикс, чтобы имена классов не конфликтовали; testing.dart предоставляет MockClient. `main` async, потому что внутри await. `MockClient((request) async {...})` — объект с callback, который вызывается при отправке запроса. `Uri.parse` строит URI. `client.get` создаёт GET и ждёт ответ. `response.statusCode` — число, `bodyBytes` — байты. `jsonDecode` преобразует JSON в Map. `client.close()` освобождает ресурсы. Ожидаемый вывод: «Сервер получил: GET /users/123», 200, Анна.",
-        "Для реального сервера вместо MockClient будет `http.Client()`; URL и заголовки берутся из спецификации. Это минимальная демонстрация успешного случая: сейчас не реализованы проверка статуса и try/catch, их добавим в общий клиент. Не используй этот минимальный пример как законченный сетевой слой."
-      ],
-      [
-        "POST: отправляем данные",
-        "В том же файле замени mock callback, чтобы он печатал тело, а запрос — на POST. `body` с типом String (результат jsonEncode) передаётся как JSON; заголовок сообщает серверу формат. Не печатай пароль и токен в реальном коде. Здесь в выводе покажем только наличие поля email, не пароль.",
-        {
-          "code": "final client = MockClient((request) async {\n  final data = jsonDecode(request.body) as Map<String, dynamic>;\n  print(request.method);\n  print(data.containsKey('email'));\n  return http.Response('{\"token\":\"test-token\"}', 200);\n});\nfinal response = await client.post(\n  Uri.parse('https://test.example/auth/login'),\n  headers: {'Content-Type': 'application/json; charset=utf-8'},\n  body: jsonEncode({'email': 'anna@example.com', 'password': 'test-password'}),\n);\nfinal data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;\nprint(data.containsKey('token')); // true\nclient.close();",
-          "lang": "dart"
-        },
-        "Этот фрагмент ставь внутрь async main вместо GET-примера, импорты оставь. GET получает, POST отправляет данные. Оба возвращают Future<http.Response>. При 400 или 500 package:http обычно возвращает Response с этим статусом, а не бросает исключение автоматически. Поэтому нужно самостоятельно проверять коды."
-      ],
-      [
-        "Параметры адреса",
-        "Если ID — часть пути, кодируй его `Uri.encodeComponent(id)`. Например `id = 'a b'` превратится в `a%20b`. Query-параметры добавляй через Uri.replace, не собирай строку вручную. Не путай `id` в адресе и `id` в теле. Для каждого нового запроса всегда начинай с проверки контракта.",
-        {
-          "code": "final id = 'a b';\nfinal uri = Uri.parse('https://test.example/users/${Uri.encodeComponent(id)}');\nfinal games = Uri.parse('https://test.example/games').replace(\n  queryParameters: {'page': '1', 'status': 'scheduled'},\n);",
-          "lang": "dart"
-        }
-      ],
-      [
-        "Практика",
-        "Измени мок на статус 404 и тело `{\"message\":\"Не найдено\"}`. Посмотри, что statusCode возвращает 404; попробуй читать name и пойми, почему нужно сначала проверять статус. Сделай второй запрос PATCH с JSON name. Не переходи дальше, пока можешь объяснить: Uri, метод, headers, body, await, response, JSON."
-      ]
-    ],
-    "questions": [
-      [
-        "Зачем as http в import?",
-        [
-          "Префикс библиотеки для её типов и функций",
-          "Превращает JSON в HTTP",
-          "Создаёт сервер"
-        ],
-        0,
-        "http.Client — класс из пакета http."
-      ],
-      [
-        "Какой тип возвращает client.get до await?",
-        [
-          "http.Response",
-          "Future<http.Response>",
-          "String"
-        ],
-        1,
-        "Ответ приходит асинхронно."
-      ],
-      [
-        "Бросает ли http автоматически исключение при 500?",
-        [
-          "Обычно возвращает Response со статусом 500",
-          "Всегда выбрасывает TimeoutException",
-          "Возвращает только null"
-        ],
-        0,
-        "Проверяй statusCode самостоятельно."
-      ],
-      [
-        "Зачем MockClient?",
-        [
-          "Скрывает токен от сервера",
-          "Подменяет сетевой транспорт для воспроизводимых примеров",
-          "Показывает виджеты"
-        ],
-        1,
-        "Мок получает Request и возвращает Response."
-      ]
-    ],
-    "practice": [
-      {
-        "t": "fill",
-        "title": "Собери GET",
-        "code": "final response = await client.[[1]](Uri.[[2]]('https://test.example/users/123'));",
-        "answers": [
-          [
-            "get"
-          ],
-          [
-            "parse"
-          ]
-        ],
-        "why": "get принимает Uri.",
-        "hint": "Вернись к разобранному примеру."
-      },
-      {
-        "t": "fill",
-        "title": "Собери POST",
-        "code": "await client.post(uri,\n  headers: {'Content-Type': 'application/json'},\n  body: [[1]]({'name': 'Anna'}),\n);",
-        "answers": [
           [
             "jsonEncode"
           ]
         ],
-        "why": "Тело JSON должно быть сериализовано.",
-        "hint": "Вернись к разобранному примеру."
-      },
-      {
-        "t": "order",
-        "title": "Путь ответа GET",
-        "lines": [
-          "Создать Uri",
-          "Вызвать client.get и дождаться Future",
-          "Проверить HTTP-статус",
-          "Декодировать bodyBytes в строку",
-          "Преобразовать JSON в Map/DTO"
-        ],
-        "why": "Каждый ответ проходит одинаковые шаги.",
-        "intro": "Восстанови порядок действий.",
-        "hint": "Сначала подготовь данные, затем обработай результат."
+        "why": "Метод POST и сериализация тела.",
+        "hint": "Вернись к маленькому рабочему примеру."
       }
-    ]
+    ],
+    "revision": "v3"
+  },
+  {
+    "id": "network-update",
+    "stage": 3,
+    "title": "08. PUT, PATCH и DELETE: изменяем данные",
+    "lead": "Сравниваем методы на одном адресе /posts/1. Новый HTTP-метод — не новый сложный алгоритм.",
+    "hours": 1,
+    "sections": [
+      [
+        "Изменение целого объекта: PUT",
+        "PUT обычно заменяет состояние существующего ресурса, поэтому передаём необходимые поля. В JSONPlaceholder изменения имитируются, не сохраняются.",
+        {
+          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\n\nFuture<void> main() async {\n  final uri = Uri.parse('https://jsonplaceholder.typicode.com/posts/1');\n  final response = await http.put(\n    uri,\n    headers: {'Content-Type': 'application/json; charset=utf-8'},\n    body: jsonEncode({'id': 1, 'title': 'Updated', 'body': 'Training', 'userId': 1}),\n  );\n  print(response.statusCode);\n  print(response.body);\n}",
+          "lang": "dart"
+        },
+        "Ожидается 200 и изменённый объект. Сравни с POST: поменяли метод, добавили id в путь и в тело по контракту. Остальная работа точно такая же."
+      ],
+      [
+        "PATCH: изменяем одно поле",
+        "Внутри main замени запрос на этот фрагмент. PATCH обычно предназначен для частичного изменения.",
+        {
+          "code": "final response = await http.patch(\n  uri,\n  headers: {'Content-Type': 'application/json; charset=utf-8'},\n  body: jsonEncode({'title': 'Only title'}),\n);\nprint(response.body);",
+          "lang": "dart"
+        },
+        "В ответе title будет новым, другие поля вернутся от исходного объекта. Не делай вывод, что PATCH всегда нужен для профиля: метод указывается в Swagger."
+      ],
+      [
+        "DELETE и ответ без данных",
+        {
+          "code": "final response = await http.delete(uri);\nprint(response.statusCode);\nprint(response.body);",
+          "lang": "dart"
+        },
+        "JSONPlaceholder обычно отвечает 200 и пустым JSON-объектом. Реальный сервер может ответить 204 без тела. Если body пустой, нельзя делать jsonDecode(''): возникнет FormatException. Для операций без полезного результата в сетевой библиотеке применяют Future<void>."
+      ],
+      [
+        "Самостоятельно",
+        "Запусти PUT, затем PATCH, затем GET того же ресурса. Убедись, что исходная запись на учебном публичном сервере осталась прежней. Для настоящего сохранения будем использовать свой локальный учебный сервер. Применение: изменение профиля на чемпионате может быть PUT/PATCH, выход может быть POST/DELETE — решает спецификация."
+      ]
+    ],
+    "questions": [
+      [
+        "Что обычно делает PATCH?",
+        [
+          "Частично изменяет ресурс",
+          "Получает список",
+          "Создаёт URI"
+        ],
+        0,
+        "В запросе можно передать только изменённые поля."
+      ],
+      [
+        "Что делает jsonDecode('')?",
+        [
+          "Возвращает пустой Map",
+          "Вызывает ошибку формата",
+          "Создаёт DTO"
+        ],
+        1,
+        "Пустая строка не JSON."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "fill",
+        "title": "Измени title",
+        "code": "final response = await http.[[1]](uri,\n  headers: {'Content-Type': 'application/json'},\n  body: jsonEncode({'title': 'New'}),\n);",
+        "answers": [
+          [
+            "patch"
+          ]
+        ],
+        "why": "Частичное изменение.",
+        "hint": "Вернись к маленькому рабочему примеру."
+      }
+    ],
+    "revision": "v3"
+  },
+  {
+    "id": "network-failures",
+    "stage": 3,
+    "title": "09. Ошибки: сначала простой try-catch",
+    "lead": "Добавляем проверку статуса и обработку сбоев к уже знакомому GET. Никаких общих классов ошибок пока.",
+    "hours": 2,
+    "sections": [
+      [
+        "Почему нельзя всегда читать name",
+        "Успех — не единственный возможный ответ сервера. Попробуй [несуществующего пользователя](https://jsonplaceholder.typicode.com/users/999999). Обычно ответ 404, а не объект пользователя. При отсутствии сети ответа вообще нет. Это разные случаи. Проверяй статус ДО JSON и модели. Успешные HTTP-статусы обычно в диапазоне 200–299 (точные коды — в документации)."
+      ],
+      [
+        "Добавь проверку статуса",
+        {
+          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\n\nFuture<void> main() async {\n  final uri = Uri.parse('https://jsonplaceholder.typicode.com/users/999999');\n  final response = await http.get(uri);\n  if (response.statusCode < 200 || response.statusCode >= 300) {\n    print('Ошибка сервера: ${response.statusCode}');\n    return;\n  }\n  final data = jsonDecode(response.body) as Map<String, dynamic>;\n  print(data['name']);\n}",
+          "lang": "dart"
+        },
+        "Код проверяет статус, если он вне 2xx, выводит ошибку и прекращает main. Верни /users/1 — снова увидишь имя. 200 — успешно, 201 — создано, 204 — успех без тела, 400 — неверные данные, 401 — нет действительной аутентификации, 403 — недостаточно прав, 404 — не найдено, 409 — конфликт, 5xx — серверный сбой."
+      ],
+      [
+        "Ловим исключение и таймаут",
+        "При потере сети await может выбросить ClientException; при .timeout — TimeoutException. try содержит потенциально ошибочные действия. throw выбрасывает ошибку, catch ловит. В рабочей библиотеке не возвращаем пустого пользователя при ошибке, а передаём исключение наружу. Здесь пока ловим и выводим, потому что main — потребитель библиотеки. По заданию каждый catch логируем ERROR. Добавь logger (`dart pub add logger` или `flutter pub add logger` в Flutter-пакете).",
+        {
+          "code": "import 'dart:async';\nimport 'package:http/http.dart' as http;\nimport 'package:logger/logger.dart';\n\nFuture<void> main() async {\n  final log = Logger();\n  final uri = Uri.parse('https://jsonplaceholder.typicode.com/users/1');\n  try {\n    log.i('[Demo]: Запрос — GET /users/1');\n    final response = await http.get(uri).timeout(const Duration(seconds: 10));\n    if (response.statusCode < 200 || response.statusCode >= 300) {\n      throw Exception('HTTP ${response.statusCode}');\n    }\n    log.d('[Demo]: Ответ — ${response.statusCode}');\n    print(response.body);\n  } on TimeoutException catch (e) {\n    log.e('[Demo]: Ошибка — Таймаут', error: e.runtimeType);\n  } on http.ClientException catch (e) {\n    log.e('[Demo]: Ошибка — Нет соединения с сервером', error: e.runtimeType);\n  } catch (e) {\n    log.e('[Demo]: Ошибка — Запрос не выполнен', error: e);\n  }\n}",
+          "lang": "dart"
+        },
+        "Внутри try ждём запрос не больше 10 секунд. При HTTP 404 ответ существует, но мы сами делаем throw. При сетевом сбое исключение возникает внутри await. catch выбирается по типу. finally (не нужен в этом примере) выполняется и при успехе, и при ошибке; пригодится для закрытия клиента. Не вставляй Future.delayed для настоящего запроса."
+      ],
+      [
+        "Самостоятельно",
+        "Сначала проверь /users/1 и /users/999999. Затем отключи сеть на время запуска или попробуй локальный порт, на котором точно нет сервера. Верни сеть. Объясни, почему 404 и отсутствие соединения — разные ситуации. Для чемпионата обе ошибки нужно возвращать из библиотеки, а не скрывать. Общие ApiException и ErrorHandler появятся позже, когда будет понятно, какую задачу они решают."
+      ]
+    ],
+    "questions": [
+      [
+        "При отсутствии сети обязательно приходит статус 500?",
+        [
+          "Да",
+          "Нет, HTTP-ответ может отсутствовать",
+          "Всегда 404"
+        ],
+        1,
+        "Нет ответа — транспортный сбой."
+      ],
+      [
+        "Когда проверяем статус?",
+        [
+          "До чтения модели",
+          "После создания UserDto",
+          "Только в POST"
+        ],
+        0,
+        "Тело ошибки может иметь другую схему."
+      ],
+      [
+        "Какой лог пишем в catch по КЗ?",
+        [
+          "DEBUG",
+          "INFO",
+          "ERROR"
+        ],
+        2,
+        "С указанием типа ошибки."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "fill",
+        "title": "Проверь статус",
+        "code": "if (response.statusCode < 200 || response.statusCode >= [[1]]) {\n  throw Exception('HTTP ${response.statusCode}');\n}",
+        "answers": [
+          [
+            "300"
+          ]
+        ],
+        "why": "Успех 2xx.",
+        "hint": "Вернись к маленькому рабочему примеру."
+      }
+    ],
+    "revision": "v3"
+  },
+  {
+    "id": "network-token",
+    "stage": 3,
+    "title": "10. Реальная авторизация: токен и Bearer",
+    "lead": "Сначала войдём в публичный тестовый сервис, затем отправим токен в следующем GET. Без сложной архитектуры.",
+    "hours": 2,
+    "sections": [
+      [
+        "Что такое токен",
+        "Авторизация обычно выглядит так: отправляем логин и пароль, сервер проверяет их и выдаёт токен. Токен — строка, которая подтверждает сессию. При следующих защищённых запросах отправляем `Authorization: Bearer <token>` вместо повторной отправки пароля. Не все API используют Bearer, уточняй по документации. JSONPlaceholder не имеет логина, поэтому для этого урока используем [документацию DummyJSON](https://dummyjson.com/docs/auth) и её публичный учебный аккаунт. Не вводи реальные пароли и не публикуй полученные токены."
+      ],
+      [
+        "Первый шаг: вход и получение токена",
+        {
+          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\n\nFuture<void> main() async {\n  final response = await http.post(\n    Uri.parse('https://dummyjson.com/auth/login'),\n    headers: {'Content-Type': 'application/json'},\n    body: jsonEncode({'username': 'emilys', 'password': 'emilyspass'}),\n  );\n  if (response.statusCode != 200) {\n    print('Ошибка входа: ${response.statusCode}');\n    return;\n  }\n  final data = jsonDecode(response.body) as Map<String, dynamic>;\n  final token = data['accessToken'] as String;\n  print('Вход успешен: ${token.isNotEmpty}');\n}",
+          "lang": "dart"
+        },
+        "Это POST, как в уроке 07. Отличаются URL и body. Ответ содержит accessToken и refreshToken, а также данные пользователя. Мы берём accessToken. Не выводим сам токен — только факт, что строка непустая. На чемпионате поле может называться token или иначе."
+      ],
+      [
+        "Второй шаг: защищённый GET",
+        "Вставь этот фрагмент в main сразу после получения token. Не удаляй код входа.",
+        {
+          "code": "final profileResponse = await http.get(\n  Uri.parse('https://dummyjson.com/auth/me'),\n  headers: {'Authorization': 'Bearer $token'},\n);\nif (profileResponse.statusCode != 200) {\n  print('Ошибка профиля: ${profileResponse.statusCode}');\n  return;\n}\nfinal profile = jsonDecode(profileResponse.body) as Map<String, dynamic>;\nprint(profile['firstName']);",
+          "lang": "dart"
+        },
+        "При доступности сервиса ожидается имя Emily. Мы отправили два настоящих запроса: POST login, GET auth/me. Второй зависит от первого, поэтому await и порядок строк важны. Попробуй временно убрать Authorization из второго запроса: без токена защищённый endpoint должен отказать. Затем верни заголовок."
+      ],
+      [
+        "Что будем хранить в клиенте",
+        "Пока token — локальная переменная main. Но когда появится 11 методов, не хотим передавать его вручную в каждый. Храним токен в общем клиенте, добавляем в headers автоматически; при выходе очищаем. В спринте 2 достаточно хранения в памяти, если контракт и КЗ не требуют другого. Безопасное сохранение сессии между запусками — отдельная задача приложения."
+      ],
+      [
+        "Самостоятельно",
+        "Вынеси вход в Future<String> login(), а получение профиля — в отдельную async-функцию, принимающую String token. В main вызови их последовательно. Пока не подключай GetX, моки, refresh token или secure storage. Если учебный аккаунт изменится, сверяй актуальные примеры в документации DummyJSON; это не сервер Combat."
+      ]
+    ],
+    "questions": [
+      [
+        "Что отправляем при защищённом запросе?",
+        [
+          "Пароль в каждом URL",
+          "Authorization: Bearer token",
+          "Токен в Content-Type"
+        ],
+        1,
+        "Bearer передаётся в заголовке."
+      ],
+      [
+        "Почему await login перед getProfile?",
+        [
+          "Профилю нужен уже полученный токен",
+          "GET всегда медленнее",
+          "Чтобы очистить клиент"
+        ],
+        0,
+        "Второй запрос зависит от первого."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "fill",
+        "title": "Добавь Bearer",
+        "code": "final response = await http.get(uri,\n  headers: {'[[1]]': 'Bearer $token'},\n);",
+        "answers": [
+          [
+            "Authorization"
+          ]
+        ],
+        "why": "Заголовок аутентификации.",
+        "hint": "Вернись к маленькому рабочему примеру."
+      }
+    ],
+    "revision": "v3"
+  },
+  {
+    "id": "lib-http",
+    "stage": 3,
+    "title": "11. Читаем API и Swagger перед написанием кода",
+    "lead": "Теперь GET, POST, PUT, статусы и заголовки уже знакомы. Учимся переносить любой контракт в Dart.",
+    "hours": 1,
+    "sections": [
+      [
+        "Разбери URL",
+        "В `https://api.example.test/api/users/123?active=true` базовый URL может быть `https://api.example.test/api`, путь — /users/123, 123 — path parameter, active=true — query parameter. Path передаём как часть адреса, query — после ?. Динамический id кодируй Uri.encodeComponent, а query через Uri.replace.",
+        {
+          "code": "final id = 'a b';\nfinal uri = Uri.parse('https://api.example.test/api/users/${Uri.encodeComponent(id)}')\n    .replace(queryParameters: {'active': 'true'});",
+          "lang": "dart"
+        },
+        "Это пример синтаксиса URL, не существующий сервер. Если base URL включает /api, не теряй этот префикс."
+      ],
+      [
+        "Как читать Swagger / OpenAPI",
+        "Найди servers (base URL), paths (метод и путь), parameters (path/query/header), requestBody (JSON или другой формат), responses (статус и схема), security (тип авторизации). required — обязательные поля, integer/string/array/object — типы, nullable — возможность null. В JSON примере id может быть числом или строкой. response может быть объектом, массивом, оболочкой data или пустым. Не выдумывай поля. Если документация позволяет Try it out, проверяй учебные запросы там."
+      ],
+      [
+        "Таблица контракта",
+        "Перед чемпионатом и на старте спринта составь 11 строк: операция, метод, путь, параметры, заголовок токена, JSON тела, ожидаемый статус и форма ответа. По форме ответа реши тип метода: объект → Future<DTO>, массив → Future<List<DTO>>, пустой ответ → Future<void>. Например, Swagger пишет PATCH /users/{id}, body name, ответ 200 User — значит функция принимает id/name и возвращает Future<UserDto>, а не Future<void>.",
+        "Подготовь таблицу и для ошибок. Если Swagger неясен, сверяй образец ответа и уточняй у эксперта. Не используй настоящий аккаунт для случайной отправки данных. Точный Swagger чемпионата пока не предоставлен."
+      ],
+      [
+        "Практика",
+        "Открой [документацию JSONPlaceholder](https://jsonplaceholder.typicode.com/guide/) и [DummyJSON Auth](https://dummyjson.com/docs/auth). Выпиши по одному GET и POST: метод, путь, тело, статус и ожидаемые поля ответа. Затем переходи к локальному серверу Combat, где будет дан полный тренировочный контракт."
+      ]
+    ],
+    "questions": [
+      [
+        "Откуда берём HTTP-метод?",
+        [
+          "Из названия DTO",
+          "Из документации API",
+          "Из цвета экрана"
+        ],
+        1,
+        "Swagger описывает метод и endpoint."
+      ],
+      [
+        "Где узнать тип id?",
+        [
+          "В схеме JSON API",
+          "Всегда String",
+          "Всегда int"
+        ],
+        0,
+        "Тип задаёт серверный контракт."
+      ]
+    ],
+    "practice": [],
+    "revision": "v3"
+  },
+  {
+    "id": "network-live-combat",
+    "stage": 3,
+    "title": "12. Учебный сервер Combat: все 11 настоящих HTTP-запросов",
+    "lead": "Теперь переносим знания на конкурсный проект. Сервер готов: его код изучать или писать не нужно.",
+    "hours": 2,
+    "sections": [
+      [
+        "Зачем отдельный сервер",
+        "JSONPlaceholder отлично подходит для первых запросов, но не умеет хранить игры и настоящую тренировочную сессию Combat. Поэтому подготовлен локальный учебный сервер, который принимает HTTP-запросы через реальное соединение по адресу http://127.0.0.1:8080. Это не официальный сервер соревнования. Он работает на твоём компьютере, данные тестовые и хранятся в памяти до перезапуска. В клиенте используешь обычный http.get/http.post/http.Client(), без подмены транспорта."
+      ],
+      [
+        "Запусти сервер один раз",
+        "Скачай [combat_training_server.dart](https://yuwnxu.github.io/flutter-prep/combat_training_server.dart) (если браузер откроет код, сохрани страницу как файл .dart). Положи в корень network_sandbox или в отдельную папку, открой терминал в этой папке. Нужен только Dart SDK, который уже входит во Flutter. Запусти команду, оставь этот терминал открытым.",
+        {
+          "code": "dart run combat_training_server.dart",
+          "lang": "bash"
+        },
+        "Ожидаемая строка: `Combat training API: http://127.0.0.1:8080`. В браузере открой `http://127.0.0.1:8080/health` — должен прийти JSON с ok: true. Сервер слушает только loopback, не публикуй его в интернете. Если порт занят, запусти `dart run combat_training_server.dart 8081` и поменяй базовый URL клиента. Останавливается Ctrl+C; состояние сбрасывается."
+      ],
+      [
+        "Контракт локального API",
+        {
+          "table": {
+            "headers": [
+              "Операция",
+              "HTTP и путь",
+              "JSON тела",
+              "Успех"
+            ],
+            "rows": [
+              [
+                "Авторизация",
+                "POST /auth/login",
+                "email, password",
+                "200 token,user"
+              ],
+              [
+                "Регистрация",
+                "POST /auth/register",
+                "name, email, password",
+                "201 token,user"
+              ],
+              [
+                "Изменение профиля",
+                "PUT /users/{id}",
+                "name, email",
+                "200 UserDto"
+              ],
+              [
+                "Профиль",
+                "GET /users/{id}",
+                "—",
+                "200 UserDto"
+              ],
+              [
+                "Выход",
+                "POST /auth/logout",
+                "—",
+                "204"
+              ],
+              [
+                "Создание игры",
+                "POST /games",
+                "title, category, startAt",
+                "201 GameDto"
+              ],
+              [
+                "Список игр",
+                "GET /games",
+                "—",
+                "200 List<GameDto>"
+              ],
+              [
+                "Детали игры",
+                "GET /games/{id}",
+                "—",
+                "200 GameDto"
+              ],
+              [
+                "Подключение",
+                "POST /games/{id}/join",
+                "—",
+                "200 GameDto"
+              ],
+              [
+                "Статистика",
+                "GET /users/{id}/statistics",
+                "—",
+                "200 StatsDto"
+              ],
+              [
+                "Результат",
+                "POST /games/{id}/result",
+                "score, seconds",
+                "204"
+              ]
+            ]
+          }
+        },
+        "В UserDto id, name, email — String. AuthResultDto содержит token String и вложенный user. GameDto: id, title, category — String, startAt — ISO-дата. StatsDto: earnings, imageWins, circleWins, scheduledGames — int. Все пути, кроме регистрации, входа и health, требуют Bearer. Учебная учётная запись: anna@example.com / test-password. Это искусственные данные, не используй свои настоящие пароли."
+      ],
+      [
+        "Первый запрос к Combat — без библиотеки",
+        "Оставь сервер работающим, открой второй терминал в network_sandbox и запусти этот demo.dart. Повторяем знакомый POST, затем GET.",
+        {
+          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\n\nFuture<void> main() async {\n  const baseUrl = 'http://127.0.0.1:8080';\n  final login = await http.post(Uri.parse('$baseUrl/auth/login'),\n    headers: {'Content-Type': 'application/json'},\n    body: jsonEncode({'email': 'anna@example.com', 'password': 'test-password'}));\n  if (login.statusCode != 200) {\n    print('Ошибка входа: ${login.statusCode}');\n    return;\n  }\n  final data = jsonDecode(utf8.decode(login.bodyBytes)) as Map<String, dynamic>;\n  final token = data['token'] as String;\n  final profile = await http.get(Uri.parse('$baseUrl/users/123'),\n    headers: {'Authorization': 'Bearer $token'});\n  print(profile.statusCode);\n  print(utf8.decode(profile.bodyBytes));\n}",
+          "lang": "dart"
+        },
+        "Ожидается 200 и профиль Анны с id '123'. Поменяй id на несуществующий — 404. Убери токен — 401. Останови сервер и запусти demo снова — ошибка соединения. Таким образом можно проверить реальные сетевые ошибки. Верни сервер перед продолжением."
+      ],
+      [
+        "Следующий шаг",
+        "Теперь создадим отдельный пакет network_layer, модели именно этого контракта и общие функции. Сначала работай с локальным сервером, а автоматические тесты с MockClient изучим после завершения всех 11 методов. Не запускай сервер на Android-эмуляторе через 127.0.0.1: этот адрес обозначает само устройство. Для текущей консольной тренировки на ПК он подходит. На чемпионате замени baseUrl, модели и endpoints по официальному Swagger."
+      ]
+    ],
+    "questions": [
+      [
+        "Какой клиент нужен для локального сервера?",
+        [
+          "Обычный http.Client()",
+          "Обязательно MockClient",
+          "Только Flutter Widget"
+        ],
+        0,
+        "Сервер принимает реальное HTTP-соединение."
+      ],
+      [
+        "Официальный ли этот API?",
+        [
+          "Да",
+          "Нет, учебный контракт",
+          "Да, если порт 8080"
+        ],
+        1,
+        "На чемпионате сверяем реальную спецификацию."
+      ]
+    ],
+    "practice": [],
+    "revision": "v3"
   },
   {
     "id": "network-package",
     "stage": 3,
-    "title": "06. Отдельная библиотека: каркас, конфигурация и экспорт",
+    "title": "13. Отдельная библиотека: каркас и конфигурация",
     "lead": "Собираем именно то, что проверяют в модуле А: независимый пакет, публичное API, версионирование.",
     "hours": 2,
     "sections": [
       [
         "Почему отдельная библиотека",
-        "UIKit — отдельный пакет со стилями и компонентами, а Network Layer — отдельный Dart-пакет без MaterialApp, экранов и `BuildContext`. Библиотека должна существовать независимо, иметь свой Git, pubspec и версию; приложение получает интерфейсы и DTO. Такая библиотека тестируется в консоли и может использоваться несколькими приложениями. Она не должна импортировать приложение или UIKit.",
+        "Ты уже умеешь делать отдельные запросы. Теперь создаём самостоятельный Dart/Flutter Package network_layer, как требуют критерии спринта 2. Он не должен содержать экраны, MaterialApp и BuildContext. Свой Git, pubspec, версия и публичный API. Можно через Android Studio: New Flutter Project → Package → network_layer, либо командой ниже. Тренировочный network_sandbox не нужно переписывать: сохрани его как черновик.",
         "Для спринта 2 начни с пустого `dart create -t package network_layer`. На чемпионате имя можно выбрать другое, но название пакета в pubspec и импортах должно совпадать. Удали сгенерированный пример calculate и тест calculate, если они остались. Создай папки и файлы ниже. Никаких генераторов кода не требуется.",
+        "Выбери создание через IDE или через терминал. В Flutter-пакете используй flutter pub add http logger и flutter pub add --dev test, если dart pub требует Flutter SDK. Удали сгенерированный calculate и его тест. Структуру ниже заполняем последовательно; не добавляй экспорты ещё не созданных файлов.",
         {
           "code": "dart create -t package network_layer\ncd network_layer\ndart pub add http logger\ndart pub add --dev test",
           "lang": "bash"
@@ -332,7 +543,7 @@
           "code": "// Единая конфигурация сетевого слоя.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass ApiConfig {\n  final String baseUrl;\n  final Duration timeout;\n  final Map<String, String> headers;\n\n  const ApiConfig({\n    required this.baseUrl,\n    this.timeout = const Duration(seconds: 15),\n    this.headers = const {\n      'Content-Type': 'application/json; charset=utf-8',\n      'Accept': 'application/json',\n    },\n  });\n}\n",
           "lang": "dart"
         },
-        "Почему baseUrl передаётся извне? Для реального сервера и мок-тестов могут быть разные адреса. Нельзя захардкодить реальный адрес внутри каждого метода."
+        "Почему baseUrl передаётся извне? Сегодня это http://127.0.0.1:8080, на чемпионате — выданный URL. Для смены сервера меняем настройку, а не все 11 методов."
       ],
       [
         "Публичный файл и инкапсуляция",
@@ -346,6 +557,10 @@
       [
         "Критерии и практика",
         "Модуль А: библиотека 0,5 балла, SOLID 1,0, DRY 0,5. Сделай каркас с пустыми файлами, заполни ApiConfig и модели, затем экспорт. Самостоятельно ответь, почему модель UserDto не лежит в Flutter-экране и почему тест может подменить URL. Приготовь отдельный репозиторий; Git подробно в заключении."
+      ],
+      [
+        "Проверка",
+        "Создай только каркас и ApiConfig. На время разработки можешь оставить временные импорты отдельных файлов; полный экспорт добавишь, когда все файлы существуют. Сервер из предыдущего урока продолжает работать. В следующем уроке напишем DTO Combat, а затем самый простой класс клиента."
       ]
     ],
     "questions": [
@@ -418,18 +633,19 @@
         "why": "Публичный фасад экспортирует типы.",
         "hint": "Вернись к разобранному примеру."
       }
-    ]
+    ],
+    "revision": "v3"
   },
   {
     "id": "network-types",
     "stage": 3,
-    "title": "07. Интерфейс, generics и callback: ApiClient",
+    "title": "16. Интерфейс, generics и callback: ApiClient",
     "lead": "Урок про самый непривычный код спринта: T, абстракцию, передачу функции и DI. Разбираем на маленьких примерах.",
     "hours": 3,
     "sections": [
       [
         "Интерфейс — обещание, а не реализация",
-        "Представь, что разные способы отправки запроса должны выглядеть для ProfileApi одинаково. Один использует package:http, другой может использовать Dio, третий — мок. Чтобы ProfileApi не зависел от конкретного клиента, объявляем `ApiClient` как `abstract interface class`. Это контракт: методы и возвращаемые типы, но не алгоритм HTTP. `implements ApiClient` обязывает класс реализовать все методы. Приложение обращается к интерфейсу, а реальный объект передаётся снаружи.",
+        "Представь, что разные способы отправки запроса должны выглядеть для ProfileApi одинаково. Один использует package:http, другой может использовать Dio. Чтобы ProfileApi не зависел от конкретного клиента, объявляем `ApiClient` как `abstract interface class`. Это контракт: методы и возвращаемые типы, но не алгоритм HTTP. `implements ApiClient` обязывает класс реализовать все методы. Приложение обращается к интерфейсу, а реальный объект передаётся снаружи.",
         {
           "code": "abstract interface class NameSource {\n  Future<String> getName();\n}\nclass FakeNameSource implements NameSource {\n  @override\n  Future<String> getName() async => 'Anna';\n}\nFuture<void> main() async {\n  NameSource source = FakeNameSource();\n  print(await source.getName());\n}",
           "lang": "dart"
@@ -455,8 +671,8 @@
         "Различай `T Function(Object?) parse` (тип функции) и `parse(data)` (вызов). Пример `client.request<UserDto>('GET', '/users/123', (data) => ResponseParser.object(data, UserDto.fromJson))` возвращает Future<UserDto>. `UserDto.fromJson` без скобок передаёт саму функцию-конструктор; со скобками вызвал бы её сразу."
       ],
       [
-        "DI без GetX",
-        "DI — Dependency Injection, передача зависимости извне. `final ApiClient client; ProfileApiImpl(this.client);` означает, что ProfileApiImpl не создаёт HttpApiClient внутри себя. При запуске приложения один раз создаём общий клиент и передаём его AuthApi, ProfileApi, GameApi. В тесте передаём клиент с MockClient. Это простая DI через конструктор, дополнительные пакеты не нужны.",
+        "DI через обычный конструктор",
+        "DI — Dependency Injection, передача зависимости извне. `final ApiClient client; ProfileApiImpl(this.client);` означает, что ProfileApiImpl не создаёт HttpApiClient внутри себя. При запуске приложения один раз создаём общий клиент и передаём его AuthApi, ProfileApi, GameApi. В будущем сможем заменить транспорт в тестах, но пока создаём обычный HTTP-клиент. Это простая DI через конструктор, дополнительные пакеты не нужны.",
         {
           "code": "class ProfileService {\n  final ApiClient client;\n  ProfileService(this.client);\n\n  Future<UserDto> getProfile(String id) {\n    return client.request<UserDto>('GET', '/users/$id', (data) {\n      return UserDto.fromJson(data as Map<String, dynamic>);\n    });\n  }\n}",
           "lang": "dart"
@@ -564,17 +780,19 @@
         ],
         "why": "Контракт ничего не знает о конкретном HTTP-транспорте."
       }
-    ]
+    ],
+    "revision": "v3"
   },
   {
     "id": "network-errors",
     "stage": 3,
-    "title": "08. Ошибки, парсинг и логирование: единые правила",
+    "title": "17. Общая обработка ошибок, парсинг и логи",
     "lead": "Учимся различать отсутствие сети, HTTP-ошибку, таймаут и неверный JSON. Не дублируем try-catch в 11 запросах.",
     "hours": 3,
     "sections": [
       [
         "Четыре принципиально разные ситуации",
+        "В уроке 09 мы уже проверяли статус и ловили ошибки отдельно. Теперь переносим тот же принцип в отдельные классы, чтобы каждый из 11 методов не писал собственный try-catch. Можешь писать их по одному и сравнивать с готовым кодом.",
         "1) Интернет/соединение недоступно: HTTP-ответ не получен; package:http обычно сообщает ClientException. 2) Сервер ответил 400/401/500: соединение было, есть HTTP-код и иногда JSON message. 3) Таймаут: не дождались ответа за отведённое время. 4) Сервер прислал 200, но данные не соответствуют схеме: FormatException, TypeError или наша ParseException. Нельзя превращать их все в «нет интернета». Нельзя возвращать `[]` при ошибке списка — пустой успешный список и ошибка разные состояния. В библиотеке выбрасываем типизированную ApiException; UI в спринте 3 решает, как показать её."
       ],
       [
@@ -696,23 +914,24 @@
         "intro": "Восстанови порядок действий.",
         "hint": "Сначала подготовь данные, затем обработай результат."
       }
-    ]
+    ],
+    "revision": "v3"
   },
   {
     "id": "network-client",
     "stage": 3,
-    "title": "09. HttpApiClient: пишем универсальный сетевой клиент",
+    "title": "18. Универсальный HttpApiClient: собираем общий request",
     "lead": "Самый важный файл: из 11 похожих запросов делаем один общий механизм. Разбор по частям и полный код.",
     "hours": 3,
     "sections": [
       [
         "Какие задачи решает класс",
-        "HttpApiClient implements ApiClient. Он хранит ApiConfig (настройки), http.Client (транспорт), Logger и String? _token. В конструктор передаётся optional http.Client: если его нет, создаётся обычный http.Client(), если есть — используем переданный (например MockClient). `: _client = client ?? http.Client()` — список инициализации до выполнения тела конструктора. `_client` приватный и final; `close()` освобождает соединения. Хранение токена здесь временное, только в памяти.",
+        "Помнишь SimpleClient? Теперь делаем один request для GET/POST/PUT и любого DTO. HttpApiClient implements ApiClient, хранит ApiConfig, http.Client, Logger и String? _token. В конструктор можно передать транспорт, но в обычной программе достаточно `HttpApiClient(config)`: `_client = client ?? http.Client()` создаёт настоящий HTTP-клиент. Такой синтаксис означает «используй переданный client, а если он null — создай http.Client()». _client приватный, close освобождает соединения. Токен хранится в памяти.",
         {
           "code": "final ApiConfig config;\nfinal http.Client _client;\nString? _token;\nHttpApiClient(this.config, {http.Client? client})\n    : _client = client ?? http.Client();",
           "lang": "dart"
         },
-        "Для тестов важно, что клиент можно передать в конструктор. Если бы создавали новый http.Client внутри request, MockClient не смог бы перехватить запрос. Создай один экземпляр HttpApiClient и используй его во всех группах запросов."
+        "Создай один HttpApiClient и передавай его во все группы запросов. Пока не нужно передавать параметр client — обычный транспорт работает с сервером напрямую. Зачем этот параметр нужен тестам, разберём позднее."
       ],
       [
         "Заголовки и формирование запроса",
@@ -742,7 +961,12 @@
       ],
       [
         "Проверка с одним клиентом",
-        "Создай ApiConfig с baseUrl `https://test.example`, MockClient из урока 5 и HttpApiClient(config, client: mock). Вызови request<UserDto> с GET, путь `/users/123`, callback UserDto.fromJson через ResponseParser. Затем измени мок на 500 и убедись, что catch получает ServerException. Важно, что твой API-код не должен иметь собственного http.get/try-catch — общая обработка уже реализована."
+        "Запусти локальный сервер, создай временный bin/client_demo.dart. Здесь пока не требуется AuthApiImpl: вызовем универсальный request напрямую. Это настоящий HTTP-код. Импортируем отдельные готовые файлы, поскольку полный публичный export ещё может быть не заполнен.",
+        {
+          "code": "import 'package:network_layer/src/api_config.dart';\nimport 'package:network_layer/src/http_api_client.dart';\nimport 'package:network_layer/src/models.dart';\nimport 'package:network_layer/src/response_parser.dart';\n\nFuture<void> main() async {\n  final client = HttpApiClient(const ApiConfig(baseUrl: 'http://127.0.0.1:8080'));\n  try {\n    final login = await client.request<AuthResultDto>('POST', '/auth/login',\n      (data) => ResponseParser.object(data, AuthResultDto.fromJson),\n      body: {'email': 'anna@example.com', 'password': 'test-password'});\n    client.setToken(login.token);\n    final user = await client.request<UserDto>('GET', '/users/123',\n      (data) => ResponseParser.object(data, UserDto.fromJson));\n    print(user.name);\n  } finally {\n    client.close();\n  }\n}",
+          "lang": "dart"
+        },
+        "Проверь, что получаешь имя. Затем измени путь GET на /users/999999 — клиент должен выбросить ServerException с 404. Путь /training/error (с действующим токеном) вернёт 500. Остановка сервера даст транспортную ошибку. Верни корректный путь и запусти сервер. Это проверка через реальное соединение, автоматические тесты пока не нужны."
       ],
       [
         "Самостоятельно",
@@ -844,6 +1068,154 @@
         "intro": "Восстанови порядок действий.",
         "hint": "Сначала подготовь данные, затем обработай результат."
       }
-    ]
+    ],
+    "revision": "v3"
+  },
+  {
+    "id": "network-combat-dto",
+    "stage": 3,
+    "title": "14. Модели Combat по контракту сервера",
+    "lead": "Повторяем знакомый fromJson для четырёх моделей: пользователя, входа, игры и статистики.",
+    "hours": 2,
+    "sections": [
+      [
+        "Сначала смотри на ответ",
+        "UserDto для JSONPlaceholder имел int id. В нашем локальном Combat API id — String (например '123'). Это разные модели для разных контрактов. Авторизация возвращает вложенный объект user и token. Создание/детали игры возвращают GameDto с датой startAt. Статистика возвращает четыре int. При реальном чемпионате не копируй эти поля наугад — смотри официальный ответ."
+      ],
+      [
+        "Разбираем вложенный JSON",
+        {
+          "code": "{\"token\":\"учебная-строка\",\"user\":{\"id\":\"123\",\"name\":\"Анна\",\"email\":\"anna@example.com\"}}",
+          "lang": "json"
+        },
+        "Сначала вызываем AuthResultDto.fromJson. В нём `json['user']` — вложенный Map, передаём его в UserDto.fromJson. Конструктор AuthResultDto получает токен и уже готовый UserDto. Это ровно тот же fromJson из урока 05, только два класса вместо одного."
+      ],
+      [
+        "Файл lib/src/models.dart",
+        {
+          "code": "// Модель пользователя, полученного от сервера.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass UserDto {\n  final String id;\n  final String name;\n  final String email;\n\n  const UserDto(this.id, this.name, this.email);\n\n  /// Создаёт пользователя из JSON [json].\n  factory UserDto.fromJson(Map<String, dynamic> json) {\n    return UserDto(json['id'] as String, json['name'] as String,\n        json['email'] as String);\n  }\n}\n\n// Ответ авторизации или регистрации.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass AuthResultDto {\n  final String token;\n  final UserDto user;\n\n  const AuthResultDto(this.token, this.user);\n\n  /// Создаёт результат авторизации из JSON [json].\n  factory AuthResultDto.fromJson(Map<String, dynamic> json) {\n    return AuthResultDto(json['token'] as String,\n        UserDto.fromJson(json['user'] as Map<String, dynamic>));\n  }\n}\n\n// Модель игры.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass GameDto {\n  final String id;\n  final String title;\n  final String category;\n  final DateTime startAt;\n\n  const GameDto(this.id, this.title, this.category, this.startAt);\n\n  /// Создаёт игру из JSON [json].\n  factory GameDto.fromJson(Map<String, dynamic> json) {\n    return GameDto(json['id'] as String, json['title'] as String,\n        json['category'] as String, DateTime.parse(json['startAt'] as String));\n  }\n}\n\n// Модель статистики игрока.\n// Автор создания: 1 (учебный пример)\n// Дата создания: 11-12-2026\nclass StatsDto {\n  final int earnings;\n  final int imageWins;\n  final int circleWins;\n  final int scheduledGames;\n\n  const StatsDto(this.earnings, this.imageWins, this.circleWins, this.scheduledGames);\n\n  /// Создаёт статистику из JSON [json].\n  factory StatsDto.fromJson(Map<String, dynamic> json) {\n    return StatsDto(json['earnings'] as int, json['imageWins'] as int,\n        json['circleWins'] as int, json['scheduledGames'] as int);\n  }\n}\n",
+          "lang": "dart"
+        },
+        "GameDto преобразует ISO-строку в DateTime.parse. StatsDto читает int. Если поле может быть null, в реальном контракте используй nullable-тип и учитывай это при парсинге. Для отправки простых запросов пока не нужны дополнительные классы request DTO: body — Map, который сериализуется jsonEncode. DTO ответа и DTO запроса могут различаться."
+      ],
+      [
+        "Проверь модели без HTTP",
+        {
+          "code": "import 'package:network_layer/src/models.dart';\n\nvoid main() {\n  final json = {'id': '123', 'name': 'Анна', 'email': 'anna@example.com'};\n  final user = UserDto.fromJson(json);\n  print(user.name);\n}",
+          "lang": "dart"
+        },
+        "Это отдельный временный bin/demo.dart внутри библиотеки. Когда публичный export будет готов, импортируй package:network_layer/network_layer.dart вместо src. Создай самостоятельно GameDto из Map, распечатай title и startAt. Затем вызови StatsDto.fromJson. В следующем уроке получим настоящий ответ локального сервера и преобразуем его в модель."
+      ]
+    ],
+    "questions": [
+      [
+        "Почему id здесь String, а раньше int?",
+        [
+          "Разные контракты API",
+          "Так требует Future",
+          "Так требует Flutter"
+        ],
+        0,
+        "Тип задаёт JSON сервера."
+      ],
+      [
+        "Кто преобразует вложенный user?",
+        [
+          "UserDto.fromJson",
+          "http.get",
+          "Uri.parse"
+        ],
+        0,
+        "AuthResultDto делегирует вложенную модель."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "fill",
+        "title": "Вложенный DTO",
+        "code": "return AuthResultDto(json['token'] as String,\n  UserDto.[[1]](json['user'] as Map<String, dynamic>));",
+        "answers": [
+          [
+            "fromJson"
+          ]
+        ],
+        "why": "Вложенный объект тоже преобразуем в класс.",
+        "hint": "Вернись к разобранному примеру."
+      }
+    ],
+    "revision": "v3"
+  },
+  {
+    "id": "network-simple-client",
+    "stage": 3,
+    "title": "15. Первый класс клиента: обычный GET и POST",
+    "lead": "Вместо сложного универсального кода сначала объединяем знакомые запросы в один небольшой класс.",
+    "hours": 2,
+    "sections": [
+      [
+        "Зачем выносить код в класс",
+        "Раньше baseUrl и token жили в main, а запросы были отдельными. В классе можно один раз задать baseUrl, хранить токен и использовать один http.Client. Это не готовый архитектурный эталон, а промежуточный шаг. Мы ещё не используем T Function или абстракции. Локальный сервер должен быть запущен."
+      ],
+      [
+        "Создай временный bin/simple_client.dart целиком",
+        {
+          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\nimport 'package:network_layer/src/models.dart';\n\nclass SimpleClient {\n  final String baseUrl;\n  final client = http.Client();\n  String? token;\n\n  SimpleClient(this.baseUrl);\n\n  Future<void> login(String email, String password) async {\n    final response = await client.post(Uri.parse('$baseUrl/auth/login'),\n      headers: {'Content-Type': 'application/json; charset=utf-8'},\n      body: jsonEncode({'email': email, 'password': password}));\n    if (response.statusCode != 200) {\n      throw Exception('HTTP ${response.statusCode}');\n    }\n    final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;\n    token = data['token'] as String;\n  }\n\n  Future<UserDto> getProfile(String id) async {\n    final response = await client.get(Uri.parse('$baseUrl/users/$id'),\n      headers: {'Authorization': 'Bearer $token'});\n    if (response.statusCode != 200) {\n      throw Exception('HTTP ${response.statusCode}');\n    }\n    final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;\n    return UserDto.fromJson(data);\n  }\n\n  void close() => client.close();\n}\n\nFuture<void> main() async {\n  final api = SimpleClient('http://127.0.0.1:8080');\n  try {\n    await api.login('anna@example.com', 'test-password');\n    final user = await api.getProfile('123');\n    print(user.name);\n  } finally {\n    api.close();\n  }\n}",
+          "lang": "dart"
+        },
+        {
+          "code": "dart run bin/simple_client.dart",
+          "lang": "bash"
+        },
+        "Ожидается Анна, если учебный сервер работает. Сравни login и getProfile с ранними уроками: логика та же, только baseUrl и token — поля класса. `final client = http.Client()` создаёт настоящий сетевой клиент, `client.close()` освобождает его. finally закрывает клиент даже при исключении. В этом временном примере getProfile вызывается только после login; в окончательной версии заголовок будет добавляться условно, если token не null."
+      ],
+      [
+        "Какие повторы теперь видны",
+        "Оба метода строят Uri, отправляют запрос, проверяют статус, декодируют тело. Если написать ещё 9 методов так же, одинаковых строк станет очень много. В этом и проблема DRY. Не нужно учить 11 длинных функций. Вынесем общий алгоритм в request, а каждый API-метод будет передавать свой путь, HTTP-метод, тело и способ преобразования ответа."
+      ],
+      [
+        "Самостоятельно",
+        "Добавь в SimpleClient временный метод getGame(String id) с GET /games/{id} и GameDto.fromJson. Запусти его после login на id '42'. Убедись, что повторяются те же строки. Этот файл — только черновик; когда соберём окончательный HttpApiClient, убери его из проекта для сдачи. Логирование и точные типы ошибок добавим в общую реализацию."
+      ]
+    ],
+    "questions": [
+      [
+        "Зачем хранить токен в классе?",
+        [
+          "Использовать в следующих запросах",
+          "Чтобы выводить пароль",
+          "Чтобы отказаться от await"
+        ],
+        0,
+        "Общий клиент переиспользует сессию."
+      ],
+      [
+        "Почему выносим общий request?",
+        [
+          "Чтобы не повторять проверку статуса и JSON 11 раз",
+          "Чтобы все пути были одинаковыми",
+          "Чтобы не использовать сервер"
+        ],
+        0,
+        "Это DRY."
+      ]
+    ],
+    "practice": [
+      {
+        "t": "fill",
+        "title": "Создай общий клиент",
+        "code": "final client = http.[[1]]();\nString? token;\nvoid close() => client.[[2]]();",
+        "answers": [
+          [
+            "Client"
+          ],
+          [
+            "close"
+          ]
+        ],
+        "why": "Один настоящий клиент и управление ресурсами.",
+        "hint": "Вернись к разобранному примеру."
+      }
+    ],
+    "revision": "v3"
   }
 ]

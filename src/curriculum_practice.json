@@ -2,12 +2,13 @@
   {
     "id": "network-auth",
     "stage": 3,
-    "title": "10. Запросы 1, 2 и 5: вход, регистрация, выход",
+    "title": "19. Запросы 1, 2 и 5: вход, регистрация, выход",
     "lead": "Первый полноценный блок методов. Разбираем авторизацию, токен, сохранение сессии и закрытие сессии.",
     "hours": 3,
     "sections": [
       [
         "Контракт и интерфейс AuthApi",
+        "Сервер из урока 12 должен работать. Мы уже делали login вручную в main, теперь тот же запрос переносим в AuthApiImpl и используем общий HttpApiClient. BaseUrl будет http://127.0.0.1:8080. На чемпионате вместо этого — выданный URL и реальные поля.",
         "Перед кодом сверяй таблицу: в нашем учебном контракте POST /auth/login принимает email/password, возвращает 200 и `{token,user}`. POST /auth/register принимает name/email/password, возвращает 201 и `{token,user}`. POST /auth/logout не требует JSON-тела, возвращает 204. Реальный API может возвращать токен только при login, регистрацию без токена и другой метод logout: тогда адаптируй сигнатуры и DTO. Не выдумывай поля.",
         "`AuthApi` объявляет методы, а `AuthApiImpl` реализует. Приложение обращается к AuthApi; класс реализации хранит `final ApiClient client`, полученный в конструкторе. Никаких http.post в конкретной операции — делегируем общему request."
       ],
@@ -47,6 +48,14 @@
       [
         "Закрепление",
         "Напиши login без образца. Затем register самостоятельно, используя его как шаблон. Для logout сначала реши тип ответа, затем добавь callback без результата и очистку токена. В конце ответь: откуда в каждом методе берётся Bearer header? Он формируется в HttpApiClient, а не в AuthApi. Дополнительное упражнение: измени тренировочный контракт регистрации на 204 без токена и объясни, какие строки нужно убрать."
+      ],
+      [
+        "Проверь реальный вход",
+        {
+          "code": "import 'package:network_layer/src/api_config.dart';\nimport 'package:network_layer/src/http_api_client.dart';\nimport 'package:network_layer/src/auth_api.dart';\n\nFuture<void> main() async {\n  final client = HttpApiClient(const ApiConfig(baseUrl: 'http://127.0.0.1:8080'));\n  final AuthApi auth = AuthApiImpl(client);\n  try {\n    final result = await auth.login('anna@example.com', 'test-password');\n    print(result.user.name);\n    await auth.logout();\n    print('Выход выполнен');\n  } finally {\n    client.close();\n  }\n}",
+          "lang": "dart"
+        },
+        "Сохрани в bin/demo.dart и запусти при работающем учебном сервере. Мы создали настоящий клиент, передали его в AuthApiImpl, дождались входа и выхода. Попробуй неправильный пароль: ожидается 401. Регистрацию проверим в полной демонстрации."
       ]
     ],
     "questions": [
@@ -163,7 +172,7 @@
   {
     "id": "network-profile",
     "stage": 3,
-    "title": "11. Запросы 3, 4 и 10: профиль и статистика",
+    "title": "20. Запросы 3, 4 и 10: профиль и статистика",
     "lead": "Разберём GET с path-параметром, PUT с JSON и отдельную модель статистики.",
     "hours": 2,
     "sections": [
@@ -210,16 +219,16 @@
       ],
       [
         "Запусти демонстрацию",
-        "Добавь example/main.dart. В нём MockClient возвращает один учебный профиль, а ProfileApi переменная имеет тип интерфейса. Этот файл можно запускать после заполнения всех экспортируемых файлов. Если пакет ещё не закончен, импортируй нужные существующие классы и модели, либо дождись следующего урока.",
+        "Проверь профиль через работающий учебный сервер. Сохрани в bin/demo.dart. Токен получаем через AuthApi, а ProfileApi использует тот же клиент.",
         {
-          "code": "import 'dart:convert';\nimport 'package:http/http.dart' as http;\nimport 'package:http/testing.dart';\nimport 'package:network_layer/network_layer.dart';\nimport 'package:logger/logger.dart';\n\nFuture<void> main() async {\n  // Учебный ответ вместо настоящего сервера.\n  final mock = MockClient((request) async {\n    return http.Response.bytes(utf8.encode(jsonEncode({\n      'id': '123', 'name': 'Анна', 'email': 'anna@example.com'\n    })), 200, headers: {'content-type': 'application/json; charset=utf-8'});\n  });\n  ApiClient client = HttpApiClient(\n      const ApiConfig(baseUrl: 'https://test.example'), client: mock);\n  ProfileApi profile = ProfileApiImpl(client);\n  try {\n    var user = await profile.getProfile('123');\n    print('Пользователь: ${user.name}, ${user.email}');\n  } on ApiException catch (error) {\n    Logger().e('[Example]: Ошибка — ${error.runtimeType}', error: error.message);\n  } finally {\n    client.close();\n  }\n}\n",
+          "code": "import 'package:network_layer/src/api_config.dart';\nimport 'package:network_layer/src/http_api_client.dart';\nimport 'package:network_layer/src/auth_api.dart';\nimport 'package:network_layer/src/profile_api.dart';\n\nFuture<void> main() async {\n  final client = HttpApiClient(const ApiConfig(baseUrl: 'http://127.0.0.1:8080'));\n  final AuthApi auth = AuthApiImpl(client);\n  final ProfileApi profile = ProfileApiImpl(client);\n  try {\n    final login = await auth.login('anna@example.com', 'test-password');\n    final id = login.user.id;\n    final user = await profile.getProfile(id);\n    print(user.name);\n    final updated = await profile.updateProfile(id, 'Anna Training', user.email);\n    print(updated.name);\n    final stats = await profile.getStats(id);\n    print(stats.earnings);\n    await auth.logout();\n  } finally {\n    client.close();\n  }\n}",
           "lang": "dart"
         },
         {
-          "code": "dart run example/main.dart",
+          "code": "dart run bin/demo.dart",
           "lang": "bash"
         },
-        "Ожидаемый вывод содержит имя «Анна» и email. Сеть не используется. Если видишь ParseException, проверь соответствие всех полей JSON. Если сервер вернул id числом, а модель требует String, исправляй по спецификации, а не случайным преобразованием."
+        "В ответе обновлённое имя. Повтори getProfile и убедись, что изменение сохранилось на локальном сервере до перезапуска. В отличие от JSONPlaceholder здесь данные действительно изменяются в памяти. Если хочешь вернуть начальные данные, останови сервер Ctrl+C и запусти заново."
       ],
       [
         "Практика",
@@ -337,7 +346,7 @@
   {
     "id": "network-games",
     "stage": 3,
-    "title": "12. Запросы 6–9 и 11: игры, списки и результат",
+    "title": "21. Запросы 6–9 и 11: игры, списки и результат",
     "lead": "Пять оставшихся операций: создание, список, детали, подключение и сохранение результата. Теперь покрыты все 11.",
     "hours": 3,
     "sections": [
@@ -404,6 +413,10 @@
       [
         "Практика",
         "Сначала самостоятельно напиши getGames и getGame, затем createGame. Напиши joinGame и saveResult, не подсматривая. Проверь getGames на пустом списке и на массиве из двух игр, createGame на правильном ISO-времени. Следующий блок — автоматическая проверка."
+      ],
+      [
+        "Попробуй с работающим сервером",
+        "После login вызови `await games.getGames()`, затем `await games.getGame('42')`. Для создания игры используй category 'Image' или 'Circle' и DateTime. Подключайся к игре 42, а не к только что созданной своей игре (локальный сервер вернёт 409 при попытке присоединиться к собственной). Для сохранения результата нужно быть создателем или участником. Все 11 операций проверим в следующем уроке."
       ]
     ],
     "questions": [
@@ -517,7 +530,7 @@
   {
     "id": "architecture",
     "stage": 3,
-    "title": "13. Clean Architecture, SOLID и DRY: от пакета к приложению",
+    "title": "23. Clean Architecture, SOLID и DRY: от пакета к приложению",
     "lead": "Главный архитектурный урок: не просто папки, а направление зависимостей. Разбираем конкретный сценарий получения профиля.",
     "hours": 4,
     "sections": [
@@ -553,7 +566,7 @@
         "Почему нужен mapper? Если сервер изменит `name` на `full_name`, адаптируем DTO и при необходимости mapper. Domain User и экран не меняются. Repository implementation зависит от ProfileApi, а не ProfileApiImpl, поэтому заменяем сетевой пакет через адаптер, реализующий тот же контракт. Не путай сетевой ApiClient с доменным Repository: первый отвечает за транспорт, второй за способ получения бизнес-данных."
       ],
       [
-        "Presentation: управление состоянием без GetX",
+        "Presentation: управление состоянием средствами Flutter",
         "Контроллер держит User?, isLoading и ошибку. Он зависит только от GetProfileUseCase и Domain. Ниже фрагмент на ChangeNotifier: экран подписывается через ListenableBuilder, а не создаёт HTTP в build. Проверка disposed защищает от уведомления после закрытия экрана. На реальном экране обработай неожиданные исключения безопасно, запиши логи жизни экрана и покажи ошибку по макету 5 секунд. При простом экране допустим State с setState; архитектура сохраняется, если сетевой код остаётся вне UI.",
         {
           "code": "import 'package:flutter/foundation.dart';\nimport 'package:logger/logger.dart';\nimport '../../domain/entities/user.dart';\nimport '../../domain/exceptions/profile_failure.dart';\nimport '../../domain/usecases/get_profile_use_case.dart';\n// Состояние экрана профиля.\n// Дата создания: 14-12-2026\n// Автор создания: 1\nclass ProfileController extends ChangeNotifier {\n  final GetProfileUseCase getProfile;\n  final log = Logger();\n  User? user;\n  String? error;\n  bool isLoading = false;\n  bool _disposed = false;\n  ProfileController(this.getProfile);\n\n  /// Загружает профиль [id] и уведомляет экран об изменении состояния.\n  Future<void> load(String id) async {\n    if (isLoading || _disposed) return;\n    isLoading = true;\n    error = null;\n    notifyListeners();\n    try {\n      user = await getProfile(id);\n    } on ProfileFailure catch (e) {\n      log.e('[ProfileController]: Ошибка — ${e.runtimeType}');\n      error = e.message;\n    } catch (e) {\n      log.e('[ProfileController]: Ошибка — ${e.runtimeType}');\n      error = 'Не удалось загрузить профиль';\n    } finally {\n      isLoading = false;\n      if (!_disposed) notifyListeners();\n    }\n  }\n  @override\n  void dispose() {\n    _disposed = true;\n    super.dispose();\n  }\n}",
@@ -565,10 +578,10 @@
         "Composition root и DI через конструктор",
         "В main приложения связываем объекты. Это единственное место, где нужны конкретные реализации одновременно. Используй один общий ApiClient для AuthApi, ProfileApi, GameApi, чтобы токен после входа был доступен остальным. Domain не импортирует пакеты сети. В тесте use case можешь передать FakeUserRepository, вообще не используя HTTP.",
         {
-          "code": "// Фрагмент main.dart после соответствующих импортов.\nfinal ApiClient client = HttpApiClient(\n  const ApiConfig(baseUrl: 'https://test.example'),\n);\nfinal AuthApi auth = AuthApiImpl(client);\nfinal ProfileApi profile = ProfileApiImpl(client);\nfinal GameApi games = GameApiImpl(client);\nfinal UserRepository repo = UserRepositoryImpl(profile);\nfinal useCase = GetProfileUseCase(repo);\nfinal controller = ProfileController(useCase);",
+          "code": "// Фрагмент main.dart после соответствующих импортов.\nfinal ApiClient client = HttpApiClient(\n  const ApiConfig(baseUrl: 'http://127.0.0.1:8080'),\n);\nfinal AuthApi auth = AuthApiImpl(client);\nfinal ProfileApi profile = ProfileApiImpl(client);\nfinal GameApi games = GameApiImpl(client);\nfinal UserRepository repo = UserRepositoryImpl(profile);\nfinal useCase = GetProfileUseCase(repo);\nfinal controller = ProfileController(useCase);",
           "lang": "dart"
         },
-        "Для настоящего приложения подставь документированный baseUrl, здесь адрес учебный. Передай controller в экран, auth в сценарий авторизации; не делай их глобальными без необходимости. На завершении владельцы закрывают client и controller. Не требуется GetX: всё собирается обычными конструкторами."
+        "Для локальной консольной тренировки адрес http://127.0.0.1:8080; при подключении Flutter на устройстве подставь достижимый адрес сервера и настрой разрешения. На чемпионате используй официальный baseUrl. Передай controller в экран, auth в сценарий авторизации; не делай их глобальными без необходимости. На завершении владельцы закрывают client и controller. Не требуется GetX: всё собирается обычными конструкторами."
       ],
       [
         "Все пять SOLID на нашем коде",
@@ -697,10 +710,14 @@
   {
     "id": "lib-testing",
     "stage": 3,
-    "title": "14. Тестирование с нуля: test, expect, MockClient",
+    "title": "24. Тестирование с нуля: test, expect, MockClient",
     "lead": "Научимся проверять запросы без интернета. Разбираем тест-кейс, Arrange–Act–Assert и диагностику падения тестов.",
     "hours": 3,
     "sections": [
+      [
+        "Наконец, зачем нужен MockClient",
+        "До этого мы пользовались обычным http.Client() и настоящим HTTP-соединением. Это правильный способ реализации сетевой библиотеки. Теперь цель изменилась: нужно автоматически проверить, что код запроса корректен, даже если сеть отключена или сервер недоступен. Для этого в тестах подменяем только транспорт; сам HttpApiClient, DTO, парсер и API-методы остаются прежними. MockClient не нужно использовать в рабочем приложении и не нужно переписывать под него все запросы. В тесте передаём его через предусмотренный конструктор, а при обычном запуске оставляем HttpApiClient(config)."
+      ],
       [
         "Что такое тест и тест-кейс",
         "Тест-кейс — описание условий, действия и ожидаемого результата. Автоматический тест — код, который проверяет это ожидание. Для сетевой библиотеки из задания нужны тесты всех 11 запросов по карточкам: проверяем не только что метод вернул объект, но и фактический HTTP-метод, путь, тело, заголовок, десериализацию/ошибку. Моки не доказывают работу настоящего сервера; они проверяют клиентский код на заданном контракте. Реальный API и тест-кейсы организаторов сверяй отдельно.",
@@ -841,7 +858,7 @@
   {
     "id": "network-tests",
     "stage": 3,
-    "title": "15. Все 11 тест-кейсов и четыре сценария ошибок",
+    "title": "25. Все 11 тест-кейсов и сценарии ошибок",
     "lead": "Шаблон тестов на каждый запрос, полный файл из нашего проекта и самостоятельная тренировка.",
     "hours": 4,
     "sections": [
@@ -1060,7 +1077,7 @@
   {
     "id": "git",
     "stage": 4,
-    "title": "16. Git для сетевой библиотеки: ветка, push, PR и merge",
+    "title": "26. Git для сетевой библиотеки: ветка, push, PR и merge",
     "lead": "Конкурсный процесс без лишних команд. Сохраняем библиотеку в отдельном репозитории и сдаём второй спринт.",
     "hours": 1,
     "sections": [
@@ -1139,7 +1156,7 @@
   {
     "id": "sprint2",
     "stage": 4,
-    "title": "17. Финальная симуляция спринта 2 — 180 минут",
+    "title": "27. Финальная симуляция спринта 2 — 180 минут",
     "lead": "Критерии, порядок самостоятельной работы, тренировочная карточка и чек-лист. Начинай без готового решения.",
     "hours": 3,
     "sections": [
@@ -1201,7 +1218,7 @@
       ],
       [
         "Учебный контракт на время симуляции",
-        "Закрой исходный репозиторий. Используй эту таблицу как карточку API. В тренировке адрес https://test.example, AuthApi возвращает token, после входа остальные защищённые запросы передают Bearer. Модель UserDto: id,name,email (String); AuthResultDto: token (String), user; GameDto: id,title,category (String), startAt (ISO UTC String → DateTime); StatsDto: earnings,imageWins,circleWins,scheduledGames (int). Реальные поля и статусы будут другими, поэтому тренируй перенос схемы.",
+        "Закрой исходный репозиторий. Запусти локальный учебный сервер из урока 12 и используй эту таблицу как карточку API. В тестах можно использовать условный https://test.example, запросы перехватываются MockClient. Реальные ручные запросы отправляй на локальный сервер. В тренировке адрес http://127.0.0.1:8080, AuthApi возвращает token, после входа остальные защищённые запросы передают Bearer. Модель UserDto: id,name,email (String); AuthResultDto: token (String), user; GameDto: id,title,category (String), startAt (ISO UTC String → DateTime); StatsDto: earnings,imageWins,circleWins,scheduledGames (int). Реальные поля и статусы будут другими, поэтому тренируй перенос схемы.",
         {
           "table": {
             "headers": [
@@ -1299,7 +1316,7 @@
       ],
       [
         "Что делать, если застряла",
-        "Не начинай с переписывания всех методов. Уменьши задачу: getProfile + MockClient + DTO + один тест. Если он зелёный, используй общий шаблон для остальных. Если непонятен T — вернись к уроку 07. Если JSON не парсится — распечатай безопасные типы/ключи на учебных данных, проверь Map/List и nullable. Если тест падает — прочитай Expected/Actual. При реальном 401 проверь документацию и заголовки, не публикуй токен. Не добавляй лишние пакеты, экраны, GetX или сложную генерацию кода."
+        "Не начинай с переписывания всех методов. Уменьши задачу: login + getProfile + DTO на работающем учебном сервере, затем один тест. Если он зелёный, используй общий шаблон для остальных. Если непонятен T — вернись к уроку 16. Если JSON не парсится — распечатай безопасные типы/ключи на учебных данных, проверь Map/List и nullable. Если тест падает — прочитай Expected/Actual. При реальном 401 проверь документацию и заголовки, не публикуй токен. Не добавляй лишние пакеты, экраны, GetX или сложную генерацию кода."
       ],
       [
         "Итоговый чек-лист",
@@ -1390,5 +1407,66 @@
         "hint": "Сначала подготовь данные, затем обработай результат."
       }
     ]
+  },
+  {
+    "id": "network-live-check",
+    "stage": 3,
+    "title": "22. Проверяем все 11 запросов на работающем сервере",
+    "lead": "Собираем библиотеку в консольный пример. Пока без автоматических тестов: проверяем, что все операции действительно отправляются по HTTP.",
+    "hours": 2,
+    "revision": "v3",
+    "sections": [
+      [
+        "Подготовка",
+        "Перезапусти локальный сервер из урока 12: останови Ctrl+C и запусти снова. Это сбросит тренировочные данные, включая созданные ранее аккаунты и игры. Убедись, что созданы все файлы lib/src, включая AuthApi, ProfileApi, GameApi, ApiClient, HttpApiClient, ApiConfig, модели и ошибки. Публичный `lib/network_layer.dart` должен экспортировать нужные типы. В этом уроке не используем ни мок, ни подмену транспорта."
+      ],
+      [
+        "Полная демонстрация — example/main.dart",
+        {
+          "code": "import 'package:network_layer/network_layer.dart';\nimport 'package:logger/logger.dart';\n\nFuture<void> main() async {\n  final log = Logger();\n  final ApiClient client = HttpApiClient(\n    const ApiConfig(baseUrl: 'http://127.0.0.1:8080'),\n  );\n  final AuthApi auth = AuthApiImpl(client);\n  final ProfileApi profile = ProfileApiImpl(client);\n  final GameApi games = GameApiImpl(client);\n\n  try {\n    // 2. Регистрация\n    final registered = await auth.register('Student', 'student@example.com', 'training-password');\n    print('Регистрация: ${registered.user.id}');\n    // 1. Вход\n    final login = await auth.login('student@example.com', 'training-password');\n    final id = login.user.id;\n    print('Вход: ${login.user.name}');\n    // 3. Изменение профиля\n    final updated = await profile.updateProfile(id, 'Student Updated', 'student@example.com');\n    print('Изменение: ${updated.name}');\n    // 4. Получение профиля\n    final user = await profile.getProfile(id);\n    print('Профиль: ${user.name}');\n    // 6. Создание игры\n    final created = await games.createGame('My Combat', 'Circle', DateTime.now().add(const Duration(days: 1)));\n    print('Создана игра: ${created.id}');\n    // 7. Список игр\n    final list = await games.getGames();\n    print('Игр: ${list.length}');\n    // 8. Информация об игре\n    final details = await games.getGame(created.id);\n    print('Детали: ${details.title}');\n    // 9. Подключение к заранее созданной игре 42\n    final joined = await games.joinGame('42');\n    print('Подключение: ${joined.id}');\n    // 11. Сохранение результата\n    await games.saveResult('42', 100, 25);\n    print('Результат сохранён');\n    // 10. Статистика игрока\n    final stats = await profile.getStats(id);\n    print('Баллы: ${stats.earnings}');\n    // 5. Выход\n    await auth.logout();\n    print('Выход выполнен');\n  } on ApiException catch (error) {\n    log.e('[Demo]: Ошибка — ${error.runtimeType}', error: error.message);\n  } finally {\n    client.close();\n  }\n}",
+          "lang": "dart"
+        },
+        {
+          "code": "dart run example/main.dart",
+          "lang": "bash"
+        },
+        "Ожидается: создан пользователь, вход, новое имя профиля, созданная игра, список из двух игр (при чистом сервере), детали, подключение к игре 42, сохранённый результат, 100 баллов, выход. Номера операций оставлены из КЗ, но в демонстрации порядок подчинён зависимостям: сначала регистрация/вход, потом действия с токеном, выход — последним. Не пытайся выполнять logout посередине, иначе следующий защищённый запрос получит 401."
+      ],
+      [
+        "Почему это уже похоже на чемпионат",
+        "Мы не генерируем Response сами: обычный HttpApiClient соединяется с локальным сервером, тот читает запрос, проверяет Bearer и возвращает HTTP-код и JSON. Данные в памяти обновляются. Это учебная реализация: расчёт статистики упрощён (положительный score учитывается как победа), полноценной логики состязания, хранения на диске и официального API нет. Повторный запуск примера без перезапуска сервера может вернуть 409 из-за существующего аккаунта."
+      ],
+      [
+        "Проверь ошибки вручную",
+        "Отключи сервер и запусти demo — клиент должен вернуть ошибку соединения. После перезапуска попробуй неверный пароль — ожидается 401, неизвестный id — 404. При действующем токене можешь вызвать GET /training/error через общий request, чтобы получить 500. Убедись, что ошибка не превращается в пустую модель. Затем восстанови исходный пример."
+      ],
+      [
+        "Теперь готовы к архитектуре и тестированию",
+        "Если можешь воспроизвести 11 методов по контракту, переходи к урокам 23–25. Автоматические тесты проверят каждую операцию независимо от локального сервера. Не нужно заменять обычный клиент в рабочем коде."
+      ]
+    ],
+    "questions": [
+      [
+        "Почему все три API используют один client?",
+        [
+          "Чтобы автоматически переиспользовать токен",
+          "Чтобы создавать три независимых токена",
+          "Чтобы не отправлять запросы"
+        ],
+        0,
+        "После входа клиент хранит токен для следующих операций."
+      ],
+      [
+        "Зачем перезапускать сервер перед повторной полной демонстрацией?",
+        [
+          "Чтобы сбросить тестовые аккаунты и игры",
+          "Чтобы очистить Git",
+          "Чтобы пересоздать Flutter"
+        ],
+        0,
+        "Данные хранятся в памяти до перезапуска."
+      ]
+    ],
+    "practice": []
   }
 ]

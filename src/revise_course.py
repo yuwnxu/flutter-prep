@@ -90,11 +90,11 @@ def revise(data, root):
         if id not in active:
             continue
         for i,(q,o,a,w) in enumerate(p["questions"],1):
-            quiz.append(dict(part=id,q=q,o=o,a=a,w=w,id=f"{id}-v2-{i}"))
+            quiz.append(dict(part=id,q=q,o=o,a=a,w=w,id=f"{id}-{p.get('revision', 'v2')}-{i}"))
         if p["practice"]:
             skills[id]=[e["title"] for e in p["practice"]]
         for i,e in enumerate(p["practice"],1):
-            exercises.append(dict(e,id=f"{id}-v2-e{i}",part=id,skill=i,rank=1))
+            exercises.append(dict(e,id=f"{id}-{p.get('revision', 'v2')}-e{i}",part=id,skill=i,rank=1))
     data.update(parts=parts,quiz=quiz,exercises=exercises,skills=skills,stages=plan["stages"],aliases=plan["aliases"])
     assert len({p["id"] for p in parts})==len(parts)
     assert len({q["id"] for q in quiz})==len(quiz)
